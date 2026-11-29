@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .database import Base, engine
-from .routers import auditorias, auth, bitacora
+from .routers import admin, auditorias, auth, bitacora
 
 DESCRIPCION = """
 **Folio** registra una sola vez la información de cada auditoría interna
@@ -33,6 +33,9 @@ tags_metadata = [
     {"name": "Flujo de aprobación", "description": "Borrador → en revisión → aprobada."},
     {"name": "Documentos", "description": "Generación del informe final en Word."},
     {"name": "Bitácora", "description": "Registro de actividad para Seguridad de la Información."},
+    {"name": "Usuarios", "description": "Administración de usuarios, contraseñas y exportación."},
+    {"name": "Roles", "description": "Roles y su lista de permisos (catálogo fijo)."},
+    {"name": "Perfiles", "description": "Clasificación de auditorías: Procesos, Centros Operativos, TI & SI."},
 ]
 
 @asynccontextmanager
@@ -70,7 +73,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
     allow_credentials=False,
-    allow_methods=["GET", "POST", "PUT", "PATCH"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
@@ -94,3 +97,4 @@ def salud():
 app.include_router(auth.router)
 app.include_router(auditorias.router)
 app.include_router(bitacora.router)
+app.include_router(admin.router)

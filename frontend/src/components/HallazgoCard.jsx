@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { mensajeError } from "../api/client";
 import { comentar, resolverComentario } from "../api/folio";
-import { puede, useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/AuthContext";
 import { NivelBadge } from "./EstadoBadge";
 
 const ETIQUETAS = {
@@ -14,13 +14,13 @@ const ETIQUETAS = {
 };
 
 export default function HallazgoCard({ hallazgo, numero, estadoAuditoria, alCambiar }) {
-  const { usuario } = useAuth();
+  const { puede } = useAuth();
   const [campo, setCampo] = useState("descripcion");
   const [texto, setTexto] = useState("");
   const [error, setError] = useState("");
 
   const abiertos = hallazgo.comentarios.filter((c) => !c.resuelto);
-  const puedeComentar = puede.revisar(usuario) && estadoAuditoria !== "aprobada";
+  const puedeComentar = puede("revision.comentar") && estadoAuditoria !== "aprobada";
 
   async function enviarComentario(e) {
     e.preventDefault();
@@ -79,7 +79,7 @@ export default function HallazgoCard({ hallazgo, numero, estadoAuditoria, alCamb
                 — {c.autor.nombre}
                 {c.resuelto ? " · resuelto" : ""}
               </small>
-              {!c.resuelto && puede.revisar(usuario) && (
+              {!c.resuelto && puede("revision.resolver") && (
                 <button className="enlace" onClick={() => resolver(c.id)}>
                   Marcar resuelto
                 </button>

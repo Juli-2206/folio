@@ -1,11 +1,12 @@
-"""Modelo de datos único de Folio.
+"""Modelo de datos de Folio.
 
 Auditoría → Alcance (papel de trabajo AP.PT.Ax) → Hallazgo → Plan de acción.
-Los comentarios de revisión y la bitácora dan trazabilidad al proceso.
+Cada auditoría pertenece a un Perfil (Procesos, Centros Operativos, TI & SI).
+Cada usuario tiene un Rol (con sus permisos) y uno o varios Perfiles.
 """
 from datetime import date, datetime, timezone
 
-from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, Text, Boolean
+from sqlalchemy import JSON, Boolean, Column, Date, DateTime, ForeignKey, Integer, String, Table, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -15,17 +16,61 @@ def ahora() -> datetime:
     return datetime.now(timezone.utc)
 
 
+usuario_perfil = Table(
+    "usuario_perfil",
+    Base.metadata,
+    Column("usuario_id", ForeignKey("usuarios.id", ondelete="CASCADE"), primary_key=True),
+    Column("perfil_id", ForeignKey("perfiles.id"), primary_key=True),
+)
+
+
+class Perfil(Base):
+    """Clasificación que agrupa auditorías: Procesos, Centros Operativos, TI & SI..."""
+
+    __tablename__ = "perfiles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(80), unique=True)
+    descripcion: Mapped[str] = mapped_column(String(300), default="")
+    activo: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class Rol(Base):
+    __tablename__ = "roles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    nombre: Mapped[str] = mapped_column(String(60), unique=True)
+    descripcion: Mapped[str] = mapped_column(String(300), default="")
+    permisos: Mapped[list[str]] = mapped_column(JSON, default=list)
+
+    usuarios: Mapped[list["Usuario"]] = relationship(back_populates="rol")
+
+
 class Usuario(Base):
     __tablename__ = "usuarios"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    email: Mapped[str] = mapped_column(String(120), unique=True, index=True)
     nombre: Mapped[str] = mapped_column(String(120))
-    # auditor | auditor_senior | auditor_general | consulta | administrador | seguridad
-    rol: Mapped[str] = mapped_column(String(30))
+    cargo: Mapped[str] = mapped_column(String(120), default="")
+    telefono: Mapped[str] = mapped_column(String(30), default="")
+    email: Mapped[str] = mapped_column(String(120), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(200))
+    rol_id: Mapped[int] = mapped_column(ForeignKey("roles.id"))
     activo: Mapped[bool] = mapped_column(Boolean, default=True)
     intentos_fallidos: Mapped[int] = mapped_column(Integer, default=0)
+    debe_cambiar_password: Mapped[bool] = mapped_column(Boolean, default=True)
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora)
+    ultimo_acceso: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    rol: Mapped[Rol] = relationship(back_populates="usuarios", lazy="joined")
+    perfiles: Mapped[list[Perfil]] = relationship(secondary=usuario_perfil, lazy="selectin", order_by=Perfil.nombre)
+
+    def tiene(self, permiso: str) -> bool:
+        return permiso in (self.rol.permisos or [])
+
+    @property
+    def ve_todos_los_perfiles(self) -> bool:
+        return self.tiene("perfiles.todos")
 
 
 class Auditoria(Base):
@@ -37,11 +82,13 @@ class Auditoria(Base):
     objetivo: Mapped[str] = mapped_column(Text)
     periodo_desde: Mapped[date] = mapped_column(Date)
     periodo_hasta: Mapped[date] = mapped_column(Date)
+    perfil_id: Mapped[int] = mapped_column(ForeignKey("perfiles.id"), index=True)
     # borrador | en_revision | aprobada
     estado: Mapped[str] = mapped_column(String(20), default="borrador")
     creado_por: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora)
 
+    perfil: Mapped[Perfil] = relationship(lazy="joined")
     alcances: Mapped[list["Alcance"]] = relationship(
         back_populates="auditoria", cascade="all, delete-orphan", order_by="Alcance.referencia"
     )

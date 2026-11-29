@@ -1,17 +1,22 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { mensajeError } from "../api/client";
-import { crearAuditoria, listarAuditorias } from "../api/folio";
+import { crearAuditoria, listarAuditorias, perfilesActivos } from "../api/folio";
 import EstadoBadge from "../components/EstadoBadge";
-import { puede, useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/AuthContext";
 import { useApi } from "../hooks/useApi";
 
-const VACIA = { codigo: "", nombre: "", objetivo: "", periodo_desde: "", periodo_hasta: "" };
+const VACIA = { codigo: "", nombre: "", objetivo: "", periodo_desde: "", periodo_hasta: "", perfil_id: "" };
 
 export default function AuditoriasPage() {
-  const { usuario } = useAuth();
+  const { usuario, puede } = useAuth();
   const navegar = useNavigate();
-  const { datos: auditorias, cargando, error } = useApi(listarAuditorias);
+  const [filtro, setFiltro] = useState("");
+  const { datos: auditorias, cargando, error } = useApi(() => listarAuditorias(filtro), [filtro]);
+  const { datos: todos } = useApi(perfilesActivos);
+
+  // Perfiles que el usuario puede usar: todos (Auditor General) o los asignados
+  const misPerfiles = puede("perfiles.todos") ? todos ?? [] : usuario.perfiles;
 
   const [mostrarForm, setMostrarForm] = useState(false);
   const [form, setForm] = useState(VACIA);
@@ -23,7 +28,7 @@ export default function AuditoriasPage() {
     e.preventDefault();
     setErrorForm("");
     try {
-      const nueva = await crearAuditoria(form);
+      const nueva = await crearAuditoria({ ...form, perfil_id: Number(form.perfil_id) });
       navegar(`/auditorias/${nueva.id}`); // navegación programática al detalle
     } catch (err) {
       setErrorForm(mensajeError(err));
@@ -34,7 +39,7 @@ export default function AuditoriasPage() {
     <section>
       <div className="encabezado">
         <h1>Auditorías</h1>
-        {puede.editar(usuario) && (
+        {puede("auditorias.crear") && misPerfiles.length > 0 && (
           <button onClick={() => setMostrarForm(!mostrarForm)}>{mostrarForm ? "Cancelar" : "Nueva auditoría"}</button>
         )}
       </div>
@@ -51,6 +56,17 @@ export default function AuditoriasPage() {
               <input name="nombre" value={form.nombre} onChange={cambiar} required />
             </label>
           </div>
+          <label>
+            Perfil
+            <select name="perfil_id" value={form.perfil_id} onChange={cambiar} required>
+              <option value="">Seleccione…</option>
+              {misPerfiles.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.nombre}
+                </option>
+              ))}
+            </select>
+          </label>
           <label>
             Objetivo
             <textarea name="objetivo" value={form.objetivo} onChange={cambiar} rows={3} required />
@@ -70,6 +86,23 @@ export default function AuditoriasPage() {
         </form>
       )}
 
+      <div className="filtros">
+        <label>
+          Perfil
+          <select value={filtro} onChange={(e) => setFiltro(e.target.value)}>
+            <option value="">{puede("perfiles.todos") ? "Todos los perfiles" : "Todos mis perfiles"}</option>
+            {misPerfiles.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.nombre}
+              </option>
+            ))}
+          </select>
+        </label>
+        {!puede("perfiles.todos") && (
+          <p className="sutil">Sus perfiles: {usuario.perfiles.map((p) => p.nombre).join(", ") || "ninguno asignado"}</p>
+        )}
+      </div>
+
       {cargando && <p>Cargando…</p>}
       {error && <p className="error">{error}</p>}
       {auditorias && auditorias.length === 0 && <p className="sutil">Aún no hay auditorías registradas.</p>}
@@ -79,6 +112,7 @@ export default function AuditoriasPage() {
             <tr>
               <th>Código</th>
               <th>Nombre</th>
+              <th>Perfil</th>
               <th>Periodo</th>
               <th>Estado</th>
             </tr>
@@ -90,6 +124,7 @@ export default function AuditoriasPage() {
                   <Link to={`/auditorias/${a.id}`}>{a.codigo}</Link>
                 </td>
                 <td>{a.nombre}</td>
+                <td>{a.perfil.nombre}</td>
                 <td>
                   {a.periodo_desde} a {a.periodo_hasta}
                 </td>

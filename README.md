@@ -82,16 +82,27 @@ npm run dev
 
 ### Usuarios de demostración
 
-Contraseña de todos: `Folio2026*` (puede cambiarla con `DEMO_PASSWORD` en `.env` antes de ejecutar el seed).
+Contraseña de todos: `Folio2026*Demo` (puede cambiarla con `DEMO_PASSWORD` en `.env` antes de ejecutar el seed).
 
-| Usuario | Rol | Puede |
-| --- | --- | --- |
-| `auditor@folio.demo` | Auditor | Crear auditorías, alcances y hallazgos; enviar a revisión |
-| `senior@folio.demo` | Auditor senior | Comentar campos, resolver comentarios, devolver |
-| `general@folio.demo` | Auditor general | Comentar y dar la aprobación final |
-| `seguridad@folio.demo` | Seguridad | Consultar la bitácora en `/api/bitacora` |
+| Usuario | Rol | Perfiles | Qué ve |
+| --- | --- | --- | --- |
+| `junior@folio.demo` | Auditor Junior | TI & SI | Solo la auditoría de TI & SI; registra y envía a revisión |
+| `procesos@folio.demo` | Auditor Junior | Procesos | Solo la auditoría de Procesos |
+| `senior@folio.demo` | Auditor Senior | TI & SI, Procesos | Registra, comenta y devuelve en sus dos perfiles |
+| `centros@folio.demo` | Auditor Senior | Centros Operativos | Ninguna auditoría todavía |
+| `general@folio.demo` | Auditor General | Todos | Todas las auditorías; aprueba y administra la aplicación |
 
-Tras 3 intentos fallidos de contraseña la cuenta se bloquea.
+Tras 3 intentos fallidos de contraseña la cuenta se bloquea; se desbloquea desde **Administración → Usuarios** (editar y marcar *Activo*, o restablecer la contraseña).
+
+## Usuarios, roles y perfiles
+
+- **Perfiles** (Procesos, Centros Operativos, TI & SI): CRUD en *Administración → Perfiles*. Cada auditoría pertenece a un perfil y cada usuario tiene uno o varios perfiles. Un usuario solo consulta y edita las auditorías de sus perfiles; la API responde 404 si intenta abrir una de otro perfil.
+- **Roles**: CRUD en *Administración → Roles y permisos*. Cada rol es una lista de permisos tomados de un catálogo fijo (`backend/app/permisos.py`), así que se pueden crear roles nuevos sin cambiar código. El permiso *Ver y aprobar auditorías de todos los perfiles* es el que tiene el Auditor General.
+- **Usuarios**: datos del auditor (nombre, cargo, teléfono), acceso (correo y contraseña temporal), rol, perfiles y estado. El usuario nuevo debe cambiar la contraseña temporal en su primer ingreso, y cualquiera puede cambiar la suya en *Mi cuenta*. Se puede exportar la lista de usuarios, roles y permisos a CSV.
+- **Protecciones**: no se puede eliminar un rol o un perfil en uso, ni hacer un cambio que deje la aplicación sin nadie que administre usuarios y roles. Todos los cambios quedan en la bitácora.
+- **Política de contraseñas**: mínimo 10 caracteres con mayúscula, minúscula, número y símbolo.
+
+> Si ya tenía una base de datos de una versión anterior, bórrela (`backend\folio.db`) y ejecute de nuevo `python -m app.seed`: el modelo de datos cambió.
 
 ### Con Docker
 
@@ -109,13 +120,13 @@ docker compose exec api python -m app.seed
 cd backend && pytest -q
 ```
 
-Las pruebas recorren el flujo completo: crear auditoría, registrar hallazgo, enviar a revisión, comentar, devolver, corregir, aprobar y descargar el informe; además verifican permisos por rol, bloqueo de cuenta y validaciones.
+Las pruebas recorren el flujo completo (crear auditoría, registrar hallazgo, enviar a revisión, comentar, devolver, corregir, aprobar y descargar el informe) y verifican el aislamiento por perfiles, los permisos por rol, la administración de usuarios, roles y perfiles, la política y el cambio obligatorio de contraseña, el bloqueo de cuenta y las validaciones.
 
 ## Seguridad
 
 - Contraseñas con bcrypt; sesiones con JWT de 30 minutos.
 - El rol se consulta en la base de datos en cada solicitud: un cambio de rol aplica de inmediato.
-- Autorización por rol en cada endpoint; la interfaz solo oculta botones, la API es la que decide.
+- Autorización por permiso y por perfil en cada endpoint; la interfaz solo oculta botones, la API es la que decide.
 - Bitácora de solo inserción (inicio y cierre de sesión, cambios, descargas) con IP.
 - Validación estricta de entradas con Pydantic; consultas solo por ORM.
 - Cabeceras de seguridad, CORS restringido y Swagger UI servido sin CDN externos.

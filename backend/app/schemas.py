@@ -2,14 +2,31 @@
 
 Swagger (OpenAPI) toma estos esquemas para documentar la API automáticamente.
 """
+import re
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
-Rol = Literal["auditor", "auditor_senior", "auditor_general", "consulta", "administrador", "seguridad"]
+from .permisos import CATALOGO
+
 Nivel = Literal["alto", "medio", "bajo"]
 CampoHallazgo = Literal["titulo", "antecedente", "descripcion", "causas", "efectos", "planes"]
+
+
+def validar_politica(password: str) -> str:
+    """Política de contraseñas: 10+ caracteres con mayúscula, minúscula, número y símbolo."""
+    reglas = [
+        (len(password) >= 10, "al menos 10 caracteres"),
+        (re.search(r"[A-Z]", password), "una mayúscula"),
+        (re.search(r"[a-z]", password), "una minúscula"),
+        (re.search(r"\d", password), "un número"),
+        (re.search(r"[^A-Za-z0-9]", password), "un símbolo"),
+    ]
+    faltan = [texto for ok, texto in reglas if not ok]
+    if faltan:
+        raise ValueError("La contraseña debe tener " + ", ".join(faltan))
+    return password
 
 
 class Token(BaseModel):
@@ -17,12 +34,120 @@ class Token(BaseModel):
     token_type: str = "bearer"
 
 
+# ---------- Perfiles ----------
+class PerfilIn(BaseModel):
+    nombre: str = Field(min_length=2, max_length=80)
+    descripcion: str = Field("", max_length=300)
+    activo: bool = True
+
+
+class PerfilOut(PerfilIn):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+
+
+class PerfilAdminOut(PerfilOut):
+    usuarios: int = 0
+    auditorias: int = 0
+
+
+class PerfilCorto(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    nombre: str
+
+
+# ---------- Roles ----------
+class RolIn(BaseModel):
+    nombre: str = Field(min_length=3, max_length=60)
+    descripcion: str = Field("", max_length=300)
+    permisos: list[str] = []
+
+    @field_validator("permisos")
+    @classmethod
+    def permisos_validos(cls, valor: list[str]) -> list[str]:
+        desconocidos = [p for p in valor if p not in CATALOGO]
+        if desconocidos:
+            raise ValueError(f"Permisos desconocidos: {', '.join(desconocidos)}")
+        return sorted(set(valor))
+
+
+class RolOut(RolIn):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+
+
+class RolAdminOut(RolOut):
+    usuarios: int = 0
+
+
+class PermisoOut(BaseModel):
+    codigo: str
+    grupo: str
+    descripcion: str
+
+
+# ---------- Usuarios ----------
+class UsuarioBase(BaseModel):
+    nombre: str = Field(min_length=3, max_length=120)
+    cargo: str = Field("", max_length=120)
+    telefono: str = Field("", max_length=30)
+    email: EmailStr
+    rol_id: int
+    perfil_ids: list[int] = []
+    activo: bool = True
+
+
+class UsuarioCrear(UsuarioBase):
+    password_inicial: str
+
+    @field_validator("password_inicial")
+    @classmethod
+    def politica(cls, valor: str) -> str:
+        return validar_politica(valor)
+
+
+class UsuarioActualizar(UsuarioBase):
+    pass
+
+
 class UsuarioOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
-    email: str
     nombre: str
-    rol: Rol
+    cargo: str
+    telefono: str
+    email: str
+    activo: bool
+    debe_cambiar_password: bool
+    ultimo_acceso: datetime | None
+    rol: RolOut
+    perfiles: list[PerfilCorto]
+
+
+class CambioPassword(BaseModel):
+    actual: str
+    nueva: str
+
+    @field_validator("nueva")
+    @classmethod
+    def politica(cls, valor: str) -> str:
+        return validar_politica(valor)
+
+
+class RestablecerPassword(BaseModel):
+    nueva: str
+
+    @field_validator("nueva")
+    @classmethod
+    def politica(cls, valor: str) -> str:
+        return validar_politica(valor)
+
+
+class AutorOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    nombre: str
 
 
 # ---------- Planes de acción ----------
@@ -50,7 +175,7 @@ class ComentarioOut(BaseModel):
     texto: str
     resuelto: bool
     creado_en: datetime
-    autor: UsuarioOut
+    autor: AutorOut
 
 
 # ---------- Hallazgos ----------
@@ -99,6 +224,7 @@ class AuditoriaIn(BaseModel):
     objetivo: str = Field(min_length=10)
     periodo_desde: date
     periodo_hasta: date
+    perfil_id: int
 
     @model_validator(mode="after")
     def periodo_valido(self):
@@ -115,6 +241,7 @@ class AuditoriaResumen(BaseModel):
     estado: str
     periodo_desde: date
     periodo_hasta: date
+    perfil: PerfilCorto
 
 
 class AuditoriaOut(AuditoriaResumen):

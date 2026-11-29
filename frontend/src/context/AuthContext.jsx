@@ -64,7 +64,16 @@ export function AuthProvider({ children }) {
     }
   }, [cerrar]);
 
-  const valor = useMemo(() => ({ ...estado, iniciarSesion, salir }), [estado, iniciarSesion, salir]);
+  // Vuelve a consultar el usuario (por ejemplo, después de cambiar la contraseña)
+  const refrescar = useCallback(async () => {
+    const usuario = await folio.obtenerUsuario();
+    dispatch({ type: "INICIO_OK", usuario, token: estado.token });
+  }, [estado.token]);
+
+  const valor = useMemo(
+    () => ({ ...estado, iniciarSesion, salir, refrescar, puede: (permiso) => tiene(estado.usuario, permiso) }),
+    [estado, iniciarSesion, salir, refrescar]
+  );
   return <AuthContext.Provider value={valor}>{children}</AuthContext.Provider>;
 }
 
@@ -75,8 +84,9 @@ export function useAuth() {
   return contexto;
 }
 
-export const puede = {
-  editar: (u) => ["auditor", "auditor_senior"].includes(u?.rol),
-  revisar: (u) => ["auditor_senior", "auditor_general"].includes(u?.rol),
-  aprobar: (u) => u?.rol === "auditor_general",
-};
+// Permisos del rol del usuario (vienen de /api/auth/me y se validan de nuevo en la API).
+export function tiene(usuario, permiso) {
+  return Boolean(usuario?.rol?.permisos?.includes(permiso));
+}
+
+export const PERMISOS_ADMIN = ["usuarios.administrar", "roles.administrar", "perfiles.administrar"];

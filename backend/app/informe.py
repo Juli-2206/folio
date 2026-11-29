@@ -40,6 +40,7 @@ def generar_informe(auditoria: Auditoria) -> bytes:
 
     _titulo(doc, f"Informe de auditoría interna\n{auditoria.nombre}", 0)
     doc.add_paragraph(f"Código: {auditoria.codigo}")
+    doc.add_paragraph(f"Perfil: {auditoria.perfil.nombre}")
     doc.add_paragraph(f"Periodo evaluado: {auditoria.periodo_desde:%d/%m/%Y} a {auditoria.periodo_hasta:%d/%m/%Y}")
     doc.add_paragraph(f"Estado: {auditoria.estado.replace('_', ' ')}")
 

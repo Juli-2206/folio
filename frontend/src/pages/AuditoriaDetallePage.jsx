@@ -5,12 +5,12 @@ import { cambiarEstado, crearAlcance, descargarInforme, obtenerAuditoria } from 
 import EstadoBadge from "../components/EstadoBadge";
 import HallazgoCard from "../components/HallazgoCard";
 import HallazgoForm from "../components/HallazgoForm";
-import { puede, useAuth } from "../context/AuthContext";
+import { useAuth } from "../context/AuthContext";
 import { useApi } from "../hooks/useApi";
 
 export default function AuditoriaDetallePage() {
   const { id } = useParams(); // parámetro dinámico de la ruta /auditorias/:id
-  const { usuario } = useAuth();
+  const { puede } = useAuth();
   const { datos: auditoria, cargando, error, recargar } = useApi(() => obtenerAuditoria(id), [id]);
 
   const [alcance, setAlcance] = useState({ referencia: "", nombre: "" });
@@ -20,7 +20,7 @@ export default function AuditoriaDetallePage() {
   if (cargando && !auditoria) return <p>Cargando…</p>;
   if (error) return <p className="error">{error}</p>;
 
-  const editable = auditoria.estado === "borrador" && puede.editar(usuario);
+  const editable = auditoria.estado === "borrador" && puede("auditorias.editar");
   let contador = 0;
 
   async function ejecutar(promesa) {
@@ -48,21 +48,23 @@ export default function AuditoriaDetallePage() {
         <div>
           <h1>{auditoria.nombre}</h1>
           <p className="sutil">
-            {auditoria.codigo} · Periodo {auditoria.periodo_desde} a {auditoria.periodo_hasta}{" "}
+            {auditoria.codigo} · {auditoria.perfil.nombre} · Periodo {auditoria.periodo_desde} a {auditoria.periodo_hasta}{" "}
             <EstadoBadge estado={auditoria.estado} />
           </p>
         </div>
         <div className="acciones">
-          <button className="secundario" onClick={() => ejecutar(descargarInforme(auditoria))}>
-            Descargar informe (.docx)
-          </button>
-          {editable && <button onClick={() => ejecutar(cambiarEstado(auditoria.id, "enviar-revision"))}>Enviar a revisión</button>}
-          {auditoria.estado === "en_revision" && puede.revisar(usuario) && (
+          {puede("informe.descargar") && (
+            <button className="secundario" onClick={() => ejecutar(descargarInforme(auditoria))}>
+              Descargar informe (.docx)
+            </button>
+          )}
+          {auditoria.estado === "borrador" && puede("auditorias.enviar_revision") && <button onClick={() => ejecutar(cambiarEstado(auditoria.id, "enviar-revision"))}>Enviar a revisión</button>}
+          {auditoria.estado === "en_revision" && puede("revision.devolver") && (
             <button className="secundario" onClick={() => ejecutar(cambiarEstado(auditoria.id, "devolver"))}>
               Devolver para corrección
             </button>
           )}
-          {auditoria.estado === "en_revision" && puede.aprobar(usuario) && (
+          {auditoria.estado === "en_revision" && puede("auditorias.aprobar") && (
             <button onClick={() => ejecutar(cambiarEstado(auditoria.id, "aprobar"))}>Aprobar</button>
           )}
         </div>

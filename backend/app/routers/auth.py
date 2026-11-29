@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import select
@@ -6,8 +8,8 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..database import get_db
 from ..models import Usuario
-from ..schemas import Token, UsuarioOut
-from ..security import crear_token, get_current_user, registrar, verify_password
+from ..schemas import CambioPassword, Token, UsuarioOut
+from ..security import crear_token, get_current_user, hash_password, registrar, verify_password
 
 router = APIRouter(prefix="/api/auth", tags=["Autenticación"])
 
@@ -26,7 +28,7 @@ def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), db: Ses
         db.commit()
         raise error
     if not usuario.activo:
-        raise HTTPException(status_code=status.HTTP_423_LOCKED, detail="Cuenta bloqueada. Contacte al administrador")
+        raise HTTPException(status_code=status.HTTP_423_LOCKED, detail="Cuenta bloqueada o inactiva. Contacte al administrador")
     if not verify_password(form.password, usuario.password_hash):
         usuario.intentos_fallidos += 1
         if usuario.intentos_fallidos >= settings.max_login_attempts:
@@ -37,14 +39,28 @@ def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), db: Ses
         raise error
 
     usuario.intentos_fallidos = 0
+    usuario.ultimo_acceso = datetime.now(timezone.utc)
     registrar(db, request, usuario.email, "login", "usuario", usuario.id)
     db.commit()
     return Token(access_token=crear_token(usuario.id))
 
 
-@router.get("/me", response_model=UsuarioOut, summary="Usuario de la sesión actual")
+@router.get("/me", response_model=UsuarioOut, summary="Usuario de la sesión actual, con su rol y perfiles")
 def me(usuario: Usuario = Depends(get_current_user)):
     return usuario
+
+
+@router.post("/cambiar-password", status_code=204, summary="Cambiar la contraseña propia")
+def cambiar_password(datos: CambioPassword, request: Request, usuario: Usuario = Depends(get_current_user),
+                     db: Session = Depends(get_db)):
+    if not verify_password(datos.actual, usuario.password_hash):
+        raise HTTPException(status_code=400, detail="La contraseña actual no es correcta")
+    if datos.actual == datos.nueva:
+        raise HTTPException(status_code=400, detail="La nueva contraseña debe ser distinta de la actual")
+    usuario.password_hash = hash_password(datos.nueva)
+    usuario.debe_cambiar_password = False
+    registrar(db, request, usuario.email, "cambiar_password", "usuario", usuario.id)
+    db.commit()
 
 
 @router.post("/logout", status_code=204, summary="Cerrar sesión (queda en la bitácora)")

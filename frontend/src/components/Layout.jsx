@@ -1,30 +1,26 @@
 import { NavLink, Outlet } from "react-router-dom";
-import { useAuth } from "../context/AuthContext";
-
-const ROLES = {
-  auditor: "Auditor",
-  auditor_senior: "Auditor senior",
-  auditor_general: "Auditor general",
-  consulta: "Consulta",
-  administrador: "Administrador",
-  seguridad: "Seguridad",
-};
+import { PERMISOS_ADMIN, useAuth } from "../context/AuthContext";
 
 export default function Layout() {
-  const { usuario, salir } = useAuth();
+  const { usuario, salir, puede } = useAuth();
+  const esAdmin = PERMISOS_ADMIN.some(puede);
+
   return (
     <div className="app">
       <header className="barra">
         <div className="marca">
           <span className="logo">F</span> Folio
         </div>
-        <nav>
-          <NavLink to="/auditorias">Auditorías</NavLink>
-        </nav>
+        {!usuario.debe_cambiar_password && (
+          <nav>
+            <NavLink to="/auditorias">Auditorías</NavLink>
+            {esAdmin && <NavLink to="/admin">Administración</NavLink>}
+          </nav>
+        )}
         <div className="usuario">
-          <span>
-            {usuario.nombre} · <em>{ROLES[usuario.rol]}</em>
-          </span>
+          <NavLink to="/mi-cuenta" className="cuenta">
+            {usuario.nombre} · <em>{usuario.rol.nombre}</em>
+          </NavLink>
           <button className="secundario" onClick={salir}>
             Salir
           </button>

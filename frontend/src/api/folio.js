@@ -2,17 +2,20 @@ import api from "./client";
 
 // Cada función corresponde a un recurso REST documentado en Swagger (/docs).
 
+// ---------- Sesión ----------
 export async function login(email, password) {
   // El endpoint sigue el estándar OAuth2: formulario x-www-form-urlencoded.
   const datos = new URLSearchParams({ username: email, password });
   const { data } = await api.post("/api/auth/login", datos);
   return data.access_token;
 }
-
 export const obtenerUsuario = () => api.get("/api/auth/me").then((r) => r.data);
 export const cerrarSesion = () => api.post("/api/auth/logout");
+export const cambiarPassword = (actual, nueva) => api.post("/api/auth/cambiar-password", { actual, nueva });
 
-export const listarAuditorias = () => api.get("/api/auditorias").then((r) => r.data);
+// ---------- Auditorías ----------
+export const listarAuditorias = (perfilId) =>
+  api.get("/api/auditorias", { params: perfilId ? { perfil_id: perfilId } : {} }).then((r) => r.data);
 export const obtenerAuditoria = (id) => api.get(`/api/auditorias/${id}`).then((r) => r.data);
 export const crearAuditoria = (datos) => api.post("/api/auditorias", datos).then((r) => r.data);
 
@@ -32,13 +35,40 @@ export const resolverComentario = (id) =>
 export const cambiarEstado = (auditoriaId, accion) =>
   api.post(`/api/auditorias/${auditoriaId}/${accion}`).then((r) => r.data);
 
-// Descarga binaria: responseType "blob" para recibir el .docx
-export async function descargarInforme(auditoria) {
-  const { data } = await api.get(`/api/auditorias/${auditoria.id}/informe.docx`, { responseType: "blob" });
-  const url = URL.createObjectURL(data);
+// Descarga binaria: responseType "blob" para recibir el archivo
+async function descargar(url, nombre) {
+  const { data } = await api.get(url, { responseType: "blob" });
   const enlace = document.createElement("a");
-  enlace.href = url;
-  enlace.download = `Informe_${auditoria.codigo}.docx`;
+  enlace.href = URL.createObjectURL(data);
+  enlace.download = nombre;
   enlace.click();
-  URL.revokeObjectURL(url);
+  URL.revokeObjectURL(enlace.href);
 }
+export const descargarInforme = (auditoria) =>
+  descargar(`/api/auditorias/${auditoria.id}/informe.docx`, `Informe_${auditoria.codigo}.docx`);
+
+// ---------- Administración ----------
+export const perfilesActivos = () => api.get("/api/admin/perfiles/activos").then((r) => r.data);
+
+export const admin = {
+  perfiles: {
+    listar: () => api.get("/api/admin/perfiles").then((r) => r.data),
+    crear: (d) => api.post("/api/admin/perfiles", d).then((r) => r.data),
+    editar: (id, d) => api.put(`/api/admin/perfiles/${id}`, d).then((r) => r.data),
+    eliminar: (id) => api.delete(`/api/admin/perfiles/${id}`),
+  },
+  roles: {
+    listar: () => api.get("/api/admin/roles").then((r) => r.data),
+    permisos: () => api.get("/api/admin/permisos").then((r) => r.data),
+    crear: (d) => api.post("/api/admin/roles", d).then((r) => r.data),
+    editar: (id, d) => api.put(`/api/admin/roles/${id}`, d).then((r) => r.data),
+    eliminar: (id) => api.delete(`/api/admin/roles/${id}`),
+  },
+  usuarios: {
+    listar: () => api.get("/api/admin/usuarios").then((r) => r.data),
+    crear: (d) => api.post("/api/admin/usuarios", d).then((r) => r.data),
+    editar: (id, d) => api.put(`/api/admin/usuarios/${id}`, d).then((r) => r.data),
+    restablecer: (id, nueva) => api.post(`/api/admin/usuarios/${id}/restablecer-password`, { nueva }),
+    exportar: () => descargar("/api/admin/usuarios/exportar", "usuarios_roles_permisos.csv"),
+  },
+};

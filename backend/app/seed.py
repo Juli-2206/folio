@@ -1,6 +1,7 @@
 """Carga datos de demostración FICTICIOS (ningún dato real de auditoría).
 
 Uso:  python -m app.seed
+Crea los perfiles y roles iniciales, cinco usuarios de prueba y dos auditorías.
 """
 import os
 from datetime import date
@@ -8,35 +9,48 @@ from datetime import date
 from sqlalchemy import select
 
 from .database import Base, SessionLocal, engine
-from .models import Alcance, Auditoria, Hallazgo, PlanAccion, Usuario
+from .models import Alcance, Auditoria, Hallazgo, Perfil, PlanAccion, Rol, Usuario
+from .permisos import PERFILES_INICIALES, ROLES_INICIALES
 from .security import hash_password
 
+# correo, nombre, cargo, rol, perfiles
 USUARIOS = [
-    ("auditor@folio.demo", "Ana Auditora", "auditor"),
-    ("senior@folio.demo", "Sergio Senior", "auditor_senior"),
-    ("general@folio.demo", "Gloria General", "auditor_general"),
-    ("seguridad@folio.demo", "Samuel Seguridad", "seguridad"),
+    ("junior@folio.demo", "Julián Junior", "Auditor junior", "Auditor Junior", ["TI & SI"]),
+    ("senior@folio.demo", "Sara Senior", "Auditora senior", "Auditor Senior", ["TI & SI", "Procesos"]),
+    ("procesos@folio.demo", "Pedro Procesos", "Auditor junior", "Auditor Junior", ["Procesos"]),
+    ("centros@folio.demo", "Carla Centros", "Auditora senior", "Auditor Senior", ["Centros Operativos"]),
+    ("general@folio.demo", "Gloria General", "Auditora general", "Auditor General", []),
 ]
 
 
 def main() -> None:
     Base.metadata.create_all(bind=engine)
-    clave = os.getenv("DEMO_PASSWORD", "Folio2026*")
+    clave = os.getenv("DEMO_PASSWORD", "Folio2026*Demo")
     with SessionLocal() as db:
         if db.scalar(select(Usuario)):
             print("La base ya tiene datos; no se cargó nada.")
             return
-        usuarios = [Usuario(email=e, nombre=n, rol=r, password_hash=hash_password(clave)) for e, n, r in USUARIOS]
-        db.add_all(usuarios)
+
+        perfiles = {n: Perfil(nombre=n, descripcion=d) for n, d in PERFILES_INICIALES.items()}
+        roles = {n: Rol(nombre=n, descripcion=d, permisos=sorted(p)) for n, (d, p) in ROLES_INICIALES.items()}
+        db.add_all([*perfiles.values(), *roles.values()])
         db.flush()
 
-        auditoria = Auditoria(
-            codigo="AI_DEMO_1_2027",
-            nombre="Auditoría de infraestructura tecnológica (ejemplo ficticio)",
+        usuarios = {}
+        for email, nombre, cargo, rol, sus_perfiles in USUARIOS:
+            u = Usuario(email=email, nombre=nombre, cargo=cargo, rol=roles[rol],
+                        perfiles=[perfiles[p] for p in sus_perfiles],
+                        password_hash=hash_password(clave), debe_cambiar_password=False)
+            usuarios[email] = u
+        db.add_all(usuarios.values())
+        db.flush()
+
+        # Auditoría 1: perfil TI & SI
+        ti = Auditoria(
+            codigo="AI_TI_1_2027", nombre="Auditoría de infraestructura tecnológica (ejemplo ficticio)",
             objetivo="Evaluar el diseño y la efectividad de los controles de respaldo y del centro de datos.",
-            periodo_desde=date(2026, 1, 1),
-            periodo_hasta=date(2026, 6, 30),
-            creado_por=usuarios[0].id,
+            periodo_desde=date(2026, 1, 1), periodo_hasta=date(2026, 6, 30),
+            perfil=perfiles["TI & SI"], creado_por=usuarios["junior@folio.demo"].id,
         )
         a1 = Alcance(referencia="AP.PT.A1", nombre="Copias de respaldo",
                      objetivos="Verificar la ejecución y la prueba de las copias de respaldo.")
@@ -53,8 +67,17 @@ def main() -> None:
         h1.planes = [PlanAccion(accion="Asignar responsable y formato de acta para las pruebas de restauración.",
                                 responsable="Coordinador de infraestructura", fecha_compromiso=date(2027, 3, 31))]
         a1.hallazgos = [h1]
-        auditoria.alcances = [a1, a2]
-        db.add(auditoria)
+        ti.alcances = [a1, a2]
+
+        # Auditoría 2: perfil Procesos (no la ve el usuario junior de TI & SI)
+        procesos = Auditoria(
+            codigo="AI_PRO_1_2027", nombre="Auditoría al proceso de compras (ejemplo ficticio)",
+            objetivo="Evaluar los controles de aprobación de órdenes de compra.",
+            periodo_desde=date(2026, 1, 1), periodo_hasta=date(2026, 9, 30),
+            perfil=perfiles["Procesos"], creado_por=usuarios["procesos@folio.demo"].id,
+        )
+        procesos.alcances = [Alcance(referencia="AP.PT.A1", nombre="Aprobación de órdenes de compra")]
+        db.add_all([ti, procesos])
         db.commit()
         print(f"Datos de demostración cargados. Contraseña de los usuarios demo: {clave}")
 

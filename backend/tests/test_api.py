@@ -8,10 +8,10 @@ os.environ["SECRET_KEY"] = "clave-solo-para-pruebas-0123456789"
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.main import app  # noqa: E402
 from app import seed  # noqa: E402
+from app.main import app  # noqa: E402
 
-CLAVE = "Folio2026*"
+CLAVE = "Folio2026*Demo"
 
 
 @pytest.fixture(scope="module")
@@ -21,10 +21,15 @@ def client():
         yield c
 
 
-def token(client, email):
-    r = client.post("/api/auth/login", data={"username": email, "password": CLAVE})
+def token(client, email, clave=CLAVE):
+    r = client.post("/api/auth/login", data={"username": email, "password": clave})
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+def perfil_id(client, nombre):
+    perfiles = client.get("/api/admin/perfiles/activos", headers=token(client, "junior@folio.demo")).json()
+    return next(p["id"] for p in perfiles if p["nombre"] == nombre)
 
 
 HALLAZGO = {
@@ -42,77 +47,122 @@ HALLAZGO = {
 def test_swagger_disponible(client):
     assert client.get("/docs").status_code == 200
     spec = client.get("/openapi.json").json()
-    assert "/api/auditorias" in spec["paths"]
+    assert "/api/admin/roles" in spec["paths"]
 
 
 def test_requiere_autenticacion(client):
     assert client.get("/api/auditorias").status_code == 401
 
 
-def test_login_incorrecto(client):
-    r = client.post("/api/auth/login", data={"username": "auditor@folio.demo", "password": "mala"})
-    assert r.status_code == 401
+def test_aislamiento_por_perfil(client):
+    junior = token(client, "junior@folio.demo")       # solo TI & SI
+    procesos = token(client, "procesos@folio.demo")   # solo Procesos
+    general = token(client, "general@folio.demo")     # todos los perfiles
+
+    def codigos(h):
+        return {a["codigo"] for a in client.get("/api/auditorias", headers=h).json()}
+
+    assert codigos(junior) == {"AI_TI_1_2027"}
+    assert codigos(procesos) == {"AI_PRO_1_2027"}
+    assert codigos(general) == {"AI_TI_1_2027", "AI_PRO_1_2027"}
+
+    id_procesos = next(a["id"] for a in client.get("/api/auditorias", headers=procesos).json())
+    assert client.get(f"/api/auditorias/{id_procesos}", headers=junior).status_code == 404
+    # el junior no puede crear auditorías en un perfil que no tiene
+    r = client.post("/api/auditorias", headers=junior, json={
+        "codigo": "AI_X", "nombre": "No permitida", "objetivo": "Intento en otro perfil.",
+        "periodo_desde": "2026-01-01", "periodo_hasta": "2026-02-01", "perfil_id": perfil_id(client, "Procesos")})
+    assert r.status_code == 403
 
 
 def test_flujo_completo(client):
-    aud, sen, gen = (token(client, e) for e in ("auditor@folio.demo", "senior@folio.demo", "general@folio.demo"))
+    jun, sen, gen = (token(client, e) for e in ("junior@folio.demo", "senior@folio.demo", "general@folio.demo"))
 
-    r = client.post("/api/auditorias", headers=aud, json={
-        "codigo": "AI_TEST_1_2027", "nombre": "Auditoría de prueba",
-        "objetivo": "Probar el flujo completo de Folio.", "periodo_desde": "2026-01-01", "periodo_hasta": "2026-06-30"})
+    r = client.post("/api/auditorias", headers=jun, json={
+        "codigo": "AI_TEST_1_2027", "nombre": "Auditoría de prueba", "objetivo": "Probar el flujo completo de Folio.",
+        "periodo_desde": "2026-01-01", "periodo_hasta": "2026-06-30", "perfil_id": perfil_id(client, "TI & SI")})
     assert r.status_code == 201
     aid = r.json()["id"]
 
-    r = client.post(f"/api/auditorias/{aid}/alcances", headers=aud,
-                    json={"referencia": "AP.PT.A1", "nombre": "Gestión de accesos"})
-    assert r.status_code == 201
-    alcance_id = r.json()["id"]
+    alcance_id = client.post(f"/api/auditorias/{aid}/alcances", headers=jun,
+                             json={"referencia": "AP.PT.A1", "nombre": "Gestión de accesos"}).json()["id"]
+    assert client.post(f"/api/auditorias/alcances/{alcance_id}/hallazgos", headers=jun,
+                       json={**HALLAZGO, "planes": []}).status_code == 422
+    hid = client.post(f"/api/auditorias/alcances/{alcance_id}/hallazgos", headers=jun, json=HALLAZGO).json()["id"]
+    assert client.post(f"/api/auditorias/{aid}/enviar-revision", headers=jun).json()["estado"] == "en_revision"
 
-    # Validación: un hallazgo sin planes de acción se rechaza
-    sin_planes = {**HALLAZGO, "planes": []}
-    assert client.post(f"/api/auditorias/alcances/{alcance_id}/hallazgos", headers=aud, json=sin_planes).status_code == 422
-
-    r = client.post(f"/api/auditorias/alcances/{alcance_id}/hallazgos", headers=aud, json=HALLAZGO)
-    assert r.status_code == 201
-    hid = r.json()["id"]
-
-    assert client.post(f"/api/auditorias/{aid}/enviar-revision", headers=aud).json()["estado"] == "en_revision"
-
-    # El auditor no puede aprobar; el senior comenta
-    assert client.post(f"/api/auditorias/{aid}/aprobar", headers=aud).status_code == 403
-    r = client.post(f"/api/auditorias/hallazgos/{hid}/comentarios", headers=sen,
-                    json={"campo": "causas", "texto": "Precisar por qué no hay responsable."})
-    assert r.status_code == 201
-    cid = r.json()["id"]
-
-    # Con comentarios abiertos no se puede aprobar
+    # El junior no comenta ni aprueba; el senior comenta
+    assert client.post(f"/api/auditorias/hallazgos/{hid}/comentarios", headers=jun,
+                       json={"campo": "causas", "texto": "x" * 5}).status_code == 403
+    assert client.post(f"/api/auditorias/{aid}/aprobar", headers=sen).status_code == 403
+    cid = client.post(f"/api/auditorias/hallazgos/{hid}/comentarios", headers=sen,
+                      json={"campo": "causas", "texto": "Precisar por qué no hay responsable."}).json()["id"]
     assert client.post(f"/api/auditorias/{aid}/aprobar", headers=gen).status_code == 409
 
-    # Nueva ronda: devolver, corregir, resolver, reenviar y aprobar
     assert client.post(f"/api/auditorias/{aid}/devolver", headers=sen).status_code == 200
     corregido = {k: v for k, v in HALLAZGO.items() if k != "planes"}
     corregido["causas"] = "El procedimiento no asigna un responsable de la revisión."
-    assert client.put(f"/api/auditorias/hallazgos/{hid}", headers=aud, json=corregido).status_code == 200
+    assert client.put(f"/api/auditorias/hallazgos/{hid}", headers=jun, json=corregido).status_code == 200
     assert client.patch(f"/api/auditorias/comentarios/{cid}/resolver", headers=sen).status_code == 200
-    client.post(f"/api/auditorias/{aid}/enviar-revision", headers=aud)
+    client.post(f"/api/auditorias/{aid}/enviar-revision", headers=jun)
     r = client.post(f"/api/auditorias/{aid}/aprobar", headers=gen)
     assert r.status_code == 200 and r.json()["estado"] == "aprobada"
-
-    # Aprobada: ya no se puede modificar
-    assert client.put(f"/api/auditorias/hallazgos/{hid}", headers=aud, json=corregido).status_code == 409
-
-    r = client.get(f"/api/auditorias/{aid}/informe.docx", headers=aud)
+    assert client.put(f"/api/auditorias/hallazgos/{hid}", headers=jun, json=corregido).status_code == 409
+    r = client.get(f"/api/auditorias/{aid}/informe.docx", headers=jun)
     assert r.status_code == 200 and r.content[:2] == b"PK"
 
 
-def test_bitacora_solo_seguridad(client):
-    assert client.get("/api/bitacora", headers=token(client, "auditor@folio.demo")).status_code == 403
-    r = client.get("/api/bitacora", headers=token(client, "seguridad@folio.demo"))
+def test_administracion_de_usuarios_roles_y_perfiles(client):
+    gen = token(client, "general@folio.demo")
+    jun = token(client, "junior@folio.demo")
+    assert client.get("/api/admin/usuarios", headers=jun).status_code == 403
+
+    # Perfil nuevo y rol nuevo con permisos del catálogo
+    nuevo_perfil = client.post("/api/admin/perfiles", headers=gen,
+                               json={"nombre": "Financiero", "descripcion": "Auditorías financieras"}).json()
+    assert client.post("/api/admin/roles", headers=gen,
+                       json={"nombre": "Consulta", "permisos": ["permiso.inventado"]}).status_code == 422
+    rol = client.post("/api/admin/roles", headers=gen,
+                      json={"nombre": "Consulta", "permisos": ["auditorias.ver", "informe.descargar"]}).json()
+
+    # Contraseña débil rechazada; usuario creado debe cambiar su contraseña
+    datos = {"nombre": "Camila Consulta", "cargo": "Analista", "email": "camila@folio.demo",
+             "rol_id": rol["id"], "perfil_ids": [nuevo_perfil["id"]], "password_inicial": "corta"}
+    assert client.post("/api/admin/usuarios", headers=gen, json=datos).status_code == 422
+    datos["password_inicial"] = "Temporal2026#"
+    usuario = client.post("/api/admin/usuarios", headers=gen, json=datos).json()
+    assert usuario["debe_cambiar_password"] is True
+
+    cam = token(client, "camila@folio.demo", "Temporal2026#")
+    assert client.get("/api/auditorias", headers=cam).status_code == 403  # primero debe cambiarla
+    assert client.post("/api/auth/cambiar-password", headers=cam,
+                       json={"actual": "Temporal2026#", "nueva": "MiClave2026$Segura"}).status_code == 204
+    assert client.get("/api/auditorias", headers=cam).json() == []      # su perfil no tiene auditorías
+    assert client.post("/api/auditorias", headers=cam, json={}).status_code in (403, 422)
+
+    # No se puede eliminar un rol o un perfil en uso
+    assert client.delete(f"/api/admin/roles/{rol['id']}", headers=gen).status_code == 409
+    assert client.delete(f"/api/admin/perfiles/{nuevo_perfil['id']}", headers=gen).status_code == 409
+
+    # Protección: no se puede dejar la aplicación sin administradores
+    roles = client.get("/api/admin/roles", headers=gen).json()
+    general = next(r for r in roles if r["nombre"] == "Auditor General")
+    sin_admin = {**general, "permisos": [p for p in general["permisos"] if p != "usuarios.administrar"]}
+    assert client.put(f"/api/admin/roles/{general['id']}", headers=gen, json=sin_admin).status_code == 409
+
+    # Exportación de usuarios, roles y permisos
+    r = client.get("/api/admin/usuarios/exportar", headers=gen)
+    assert r.status_code == 200 and "camila@folio.demo" in r.text
+
+
+def test_bitacora_solo_con_permiso(client):
+    assert client.get("/api/bitacora", headers=token(client, "junior@folio.demo")).status_code == 403
+    r = client.get("/api/bitacora", headers=token(client, "general@folio.demo"))
     assert r.status_code == 200 and any(e["accion"] == "aprobar" for e in r.json())
 
 
 def test_bloqueo_por_intentos(client):
     for _ in range(3):
-        client.post("/api/auth/login", data={"username": "senior@folio.demo", "password": "mala"})
-    r = client.post("/api/auth/login", data={"username": "senior@folio.demo", "password": CLAVE})
+        client.post("/api/auth/login", data={"username": "centros@folio.demo", "password": "mala"})
+    r = client.post("/api/auth/login", data={"username": "centros@folio.demo", "password": CLAVE})
     assert r.status_code == 423
