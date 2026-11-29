@@ -12,7 +12,7 @@ Proyecto académico — Corporación Universitaria Iberoamericana. Todos los dat
 | --- | --- |
 | Back-end | Python 3.12, FastAPI (API REST), SQLAlchemy, Pydantic, JWT, bcrypt, python-docx |
 | Documentación de la API | OpenAPI + Swagger UI en `/docs` |
-| Front-end | React 18, Vite, React Router 6, Axios, Context API y Hooks |
+| Front-end | React 18, Vite 8, React Router 7, Axios, Context API y Hooks |
 | Base de datos | SQLite en desarrollo; SQL Server en producción (solo cambia `DATABASE_URL`) |
 | Despliegue | Docker, Docker Compose y Nginx; integración continua con GitHub Actions |
 
@@ -42,19 +42,21 @@ folio/
 
 ## Cómo ejecutarlo en su computador
 
-Requisitos: Python 3.12 o superior y Node.js 20 o superior.
+Requisitos: **Python 3.12 o 3.13** (con 3.14 la librería `lxml` puede no instalarse en Windows) y **Node.js 20.19 o superior** (recomendado 22 LTS).
 
 ### 1. Back-end
 
 ```bash
 cd backend
-python -m venv .venv
-# Windows: .venv\Scripts\activate     ·     macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt
+# Windows (PowerShell):
+py -3.12 -m venv .venv
+.venv\Scripts\activate
+# macOS/Linux:  python3.12 -m venv .venv && source .venv/bin/activate
+python -m pip install -r requirements.txt
 copy .env.example .env        # en macOS/Linux: cp .env.example .env
 # Edite .env y cambie SECRET_KEY por un valor largo y aleatorio
 python -m app.seed            # carga usuarios y una auditoría de ejemplo
-uvicorn app.main:app --reload --env-file .env
+python -m uvicorn app.main:app --reload --env-file .env
 ```
 
 - API: <http://localhost:8000>
@@ -70,6 +72,13 @@ npm run dev
 ```
 
 - Aplicación: <http://localhost:5173>
+
+### Problemas frecuentes en Windows
+
+- **`error: Microsoft Visual C++ 14.0 or greater is required` al instalar `lxml`:** su Python es demasiado nuevo. Cree el entorno con Python 3.12 (`py -3.12 -m venv .venv`).
+- **`uvicorn` o `pip` no se reconocen:** use `python -m uvicorn ...` y `python -m pip ...`, o la ruta completa `.venv\Scripts\python.exe`.
+- **La ejecución de scripts está deshabilitada:** ejecute `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass` en esa ventana.
+- **El Bloc de notas guardó `.env.txt`:** renómbrelo con `Rename-Item .env.txt .env`.
 
 ### Usuarios de demostración
 
