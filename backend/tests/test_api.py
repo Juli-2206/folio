@@ -5,6 +5,7 @@ import tempfile
 os.environ["DATABASE_URL"] = "sqlite:///" + os.path.join(tempfile.mkdtemp(), "test.db")
 os.environ["SECRET_KEY"] = "clave-solo-para-pruebas-0123456789"
 os.environ["FOTOS_DIR"] = os.path.join(tempfile.mkdtemp(), "fotos")
+os.environ["PAPELES_DIR"] = os.path.join(tempfile.mkdtemp(), "papeles")
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -97,7 +98,7 @@ def test_flujo_completo(client):
     assert r.status_code == 201, r.text
     aid = r.json()["id"]
 
-    alcance_id = client.post(f"/api/auditorias/{aid}/alcances", headers=jun,
+    alcance_id = client.post(f"/api/auditorias/{aid}/papeles", headers=jun,
                              json={"referencia": "AP.PT.A1", "nombre": "Gestión de accesos"}).json()["id"]
     assert client.post(f"/api/auditorias/alcances/{alcance_id}/hallazgos", headers=jun,
                        json={**HALLAZGO, "planes": []}).status_code == 422
@@ -184,7 +185,7 @@ def test_niveles_por_perfil_y_por_auditoria(client):
     assert aud["AI_TI_1_2027"]["acceso"] == "editar" and aud["AI_TI_2_2027"]["acceso"] == "ver"
     ti2 = aud["AI_TI_2_2027"]["id"]
     assert client.get(f"/api/auditorias/{ti2}", headers=jun).json()["acceso"] == "ver"
-    assert client.post(f"/api/auditorias/{ti2}/alcances", headers=jun,
+    assert client.post(f"/api/auditorias/{ti2}/papeles", headers=jun,
                        json={"referencia": "AP.PT.A9", "nombre": "Intento"}).status_code == 403
     assert client.get(f"/api/auditorias/{ti2}/informe.docx", headers=jun).status_code == 200
 
@@ -305,6 +306,113 @@ def test_alcance_con_macrotemas(client):
     assert [m["titulo"] for m in detalle["macrotemas"]] == ["Gestión de accesos lógicos"]
     informe = client.get(f"/api/auditorias/{aud['id']}/informe.docx", headers=sen)
     assert informe.status_code == 200
+
+
+def _png(ancho=40, alto=30):
+    from io import BytesIO
+
+    from PIL import Image
+    buffer = BytesIO()
+    Image.new("RGB", (ancho, alto), "navy").save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+def test_papel_de_trabajo(client):
+    from io import BytesIO
+
+    from docx import Document
+
+    jun, sen = token(client, "junior@folio.demo"), token(client, "senior@folio.demo")
+    aud = {a["codigo"]: a for a in client.get("/api/auditorias", headers=jun).json()}
+    ti1 = aud["AI_TI_1_2027"]["id"]
+    detalle = client.get(f"/api/auditorias/{ti1}", headers=jun).json()
+    assert [p["referencia"] for p in detalle["alcances"]][:2] == ["AP.PT.A1", "AP.PT.A2"]
+
+    # Crear: referencia con formato y sin repetir; quien crea y está en el equipo queda como "elaboró"
+    url = f"/api/auditorias/{ti1}/papeles"
+    assert client.post(url, headers=jun, json={"referencia": "PT-1", "nombre": "Mal"}).status_code == 422
+    assert client.post(url, headers=jun, json={"referencia": "AP.PT.A1", "nombre": "Repetido"}).status_code == 409
+    papel = client.post(url, headers=jun, json={"referencia": "AP.PT.A3", "nombre": "Gestión de cambios",
+                                                "area_proceso": "Infraestructura TI"}).json()
+    assert papel["estado"] == "abierto" and papel["elaboro"]["nombre"] and papel["editable"]
+    assert papel["fecha_auditoria"].endswith("2026")
+    pid, version = papel["id"], papel["version"]
+
+    # Imagen: se valida y se vuelve a codificar
+    subir = f"/api/papeles/{pid}/imagenes"
+    assert client.post(subir, headers=jun, files={"archivo": ("x.png", b"no soy imagen", "image/png")}).status_code == 422
+    assert client.post(subir, headers=jun, files={"archivo": ("x.svg", b"<svg/>", "image/svg+xml")}).status_code == 415
+    imagen = client.post(subir, headers=jun, files={"archivo": ("evidencia.png", _png(), "image/png")}).json()
+    assert client.get(f"/api/papeles/imagenes/{imagen['id']}", headers=jun).headers["content-type"] == "image/png"
+    assert client.get(f"/api/papeles/imagenes/{imagen['id']}").status_code == 401
+
+    # Guardar secciones con bloques (párrafo, lista, tabla, imagen)
+    cambios = {
+        "version": version, "riesgos": ["Cambios sin aprobación", "  "], "objetivos": ["Validar el comité de cambios"],
+        "reviso_id": usuario_id(client, "senior@folio.demo"),
+        "detalle_prueba": [{"tipo": "parrafo", "texto": "Se revisará una muestra de cambios."},
+                           {"tipo": "lista", "estilo": "numeros", "items": ["Solicitar actas", "Cruzar con tickets"]}],
+        "trabajo_realizado": [
+            {"tipo": "tabla", "numerar": True, "encabezados": ["Ticket", "Aprobado"], "filas": [["CHG-1", "Sí"], ["CHG-2", "No"]]},
+            {"tipo": "imagen", "imagen_id": imagen["id"], "pie": "Acta del comité"}],
+    }
+    r = client.put(f"/api/papeles/{pid}", headers=jun, json=cambios)
+    assert r.status_code == 200, r.text
+    assert r.json()["riesgos"] == ["Cambios sin aprobación"] and r.json()["version"] == version + 1
+    # Versión vieja -> 409 (otra persona guardó antes); tabla mal formada -> 422; imagen ajena -> 422
+    assert client.put(f"/api/papeles/{pid}", headers=jun, json=cambios).status_code == 409
+    v = r.json()["version"]
+    tabla_mala = {"tipo": "tabla", "encabezados": ["A", "B"], "filas": [["solo una"]]}
+    assert client.put(f"/api/papeles/{pid}", headers=jun, json={"version": v, "conclusiones": [tabla_mala]}).status_code == 422
+    assert client.put(f"/api/papeles/{pid}", headers=jun, json={
+        "version": v, "conclusiones": [{"tipo": "imagen", "imagen_id": 99999}]}).status_code == 422
+    assert client.put(f"/api/papeles/{pid}", headers=jun, json={
+        "version": v, "reviso_id": usuario_id(client, "procesos@folio.demo")}).status_code == 422  # no es del equipo
+
+    # Cerrar: el junior no tiene el permiso; el senior no puede si falta información
+    assert client.post(f"/api/papeles/{pid}/cerrar", headers=jun).status_code == 403
+    r = client.post(f"/api/papeles/{pid}/cerrar", headers=sen)
+    assert r.status_code == 422 and "Conclusiones" in r.json()["detail"]
+    r = client.put(f"/api/papeles/{pid}", headers=jun, json={
+        "version": v, "conclusiones": [{"tipo": "parrafo", "texto": "Un cambio sin aprobación del comité."}]})
+    assert r.json()["pendientes_cierre"] == []
+    r = client.post(f"/api/papeles/{pid}/cerrar", headers=sen)
+    assert r.status_code == 200 and r.json()["estado"] == "cerrado" and not r.json()["editable"]
+    assert client.put(f"/api/papeles/{pid}", headers=jun, json={"version": r.json()["version"], "nombre": "Otro"}).status_code == 409
+    assert client.post(subir, headers=jun, files={"archivo": ("e.png", _png(), "image/png")}).status_code == 409
+
+    # Documento Word independiente con la estructura del formato AP.PT
+    doc = client.get(f"/api/papeles/{pid}/documento.docx", headers=jun)
+    assert doc.status_code == 200
+    word = Document(BytesIO(doc.content))
+    texto = "\n".join(p.text for p in word.paragraphs)
+    celdas = "\n".join(c.text for t in word.tables for f in t.rows for c in f.cells)
+    for esperado in ("Papeles de Trabajo", "Identificación de la auditoría", "Identificación del control",
+                     "Definición de la Prueba", "Información utilizada", "Conclusiones"):
+        assert esperado in texto
+    assert "AP.PT.A3" in celdas and "CHG-2" in celdas and "Cambios sin aprobación" in celdas
+    assert len(word.inline_shapes) == 1
+
+    # Reabrir: solo con permiso y con motivo
+    assert client.post(f"/api/papeles/{pid}/reabrir", headers=sen, json={"motivo": "Falta un soporte"}).status_code == 403
+    gen = token(client, "general@folio.demo")
+    assert client.post(f"/api/papeles/{pid}/reabrir", headers=gen, json={"motivo": "corto"}).status_code == 422
+    r = client.post(f"/api/papeles/{pid}/reabrir", headers=gen, json={"motivo": "Se debe agregar el acta del comité de marzo"})
+    assert r.status_code == 200 and r.json()["estado"] == "abierto"
+
+    # Quitar la imagen de las secciones la elimina; el papel sin hallazgos se puede eliminar
+    r = client.put(f"/api/papeles/{pid}", headers=jun, json={"version": r.json()["version"], "trabajo_realizado": []})
+    assert client.get(f"/api/papeles/imagenes/{imagen['id']}", headers=jun).status_code == 404
+    assert client.delete(f"/api/papeles/{pid}", headers=jun).status_code == 204
+
+    # Solo lectura: el senior ve Procesos pero no puede editar sus papeles; el usuario de Centros no los encuentra
+    pro = next(a for a in client.get("/api/auditorias", headers=sen).json() if a["codigo"] == "AI_PRO_1_2027")
+    papel_pro = client.get(f"/api/auditorias/{pro['id']}", headers=sen).json()["alcances"][0]["id"]
+    assert client.get(f"/api/papeles/{papel_pro}", headers=sen).json()["editable"] is False
+    assert client.put(f"/api/papeles/{papel_pro}", headers=sen, json={"version": 1}).status_code == 403
+    assert client.post(f"/api/auditorias/{pro['id']}/papeles", headers=sen,
+                       json={"referencia": "AP.PT.A9", "nombre": "Intento"}).status_code == 403
+    assert client.get(f"/api/papeles/{papel_pro}", headers=token(client, "centros@folio.demo")).status_code == 404
 
 
 def test_foto_de_perfil(client):

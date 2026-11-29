@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from .database import Base, SessionLocal, engine
 from .models import (
-    AccesoAuditoria, Alcance, Auditoria, FaseAuditoria, Hallazgo, MacrotemaAlcance, MiembroEquipo, Perfil, PlanAccion,
+    AccesoAuditoria, Alcance, Auditoria, FaseAuditoria, Hallazgo, ImagenPapel, MacrotemaAlcance, MiembroEquipo, Perfil, PlanAccion,
     Rol, Usuario,
     UsuarioPerfil,
 )
@@ -56,10 +56,40 @@ def main() -> None:
             periodo_desde=date(2026, 1, 1), periodo_hasta=date(2026, 6, 30),
             perfil=perfiles["TI & SI"], creado_por=usuarios["junior@folio.demo"].id,
         )
-        a1 = Alcance(referencia="AP.PT.A1", nombre="Copias de respaldo",
-                     objetivos="Verificar la ejecución y la prueba de las copias de respaldo.")
-        a2 = Alcance(referencia="AP.PT.A2", nombre="Centro de datos",
-                     objetivos="Verificar los controles de acceso físico y ambientales.")
+        junior, senior = usuarios["junior@folio.demo"], usuarios["senior@folio.demo"]
+        a1 = Alcance(
+            referencia="AP.PT.A1", nombre="Copias de respaldo", area_proceso="Infraestructura TI",
+            elaboro_id=junior.id, reviso_id=senior.id,
+            riesgos=["Pérdida de información por fallas en la ejecución de las copias de respaldo.",
+                     "Imposibilidad de recuperar los servicios por falta de pruebas de restauración."],
+            objetivos=["Verificar la ejecución de las copias de respaldo programadas en una muestra de servidores.",
+                       "Validar que las pruebas de restauración se realicen y documenten cada trimestre."],
+            detalle_prueba=[
+                {"tipo": "parrafo", "texto": "Con el objetivo de evaluar la efectividad de los controles de respaldo "
+                 "de la información, se realizarán las siguientes pruebas de auditoría:"},
+                {"tipo": "lista", "estilo": "numeros", "items": [
+                    "Solicitar la política de respaldo y el calendario de copias vigente.",
+                    "Seleccionar una muestra de servidores y validar la ejecución de las copias en el periodo.",
+                    "Solicitar las actas de las pruebas de restauración trimestrales."]},
+            ],
+            informacion_utilizada=[{"tipo": "lista", "estilo": "vinetas", "items": [
+                "Política de respaldo de la información (documento de ejemplo).",
+                "Reporte de ejecución de copias «reporte_copias_ejemplo.xlsx»."]}],
+            trabajo_realizado=[
+                {"tipo": "subtitulo", "texto": "1.1. Se validó la ejecución de las copias de respaldo en una muestra de servidores."},
+                {"tipo": "parrafo", "texto": "Se tomó una muestra de 4 servidores y se revisó el reporte de ejecución "
+                 "del periodo evaluado, con el siguiente resultado:"},
+                {"tipo": "tabla", "numerar": True, "encabezados": ["Servidor", "Copias programadas", "Copias exitosas", "Observaciones"],
+                 "filas": [["SRV-APP-01", "26", "26", "Sin novedad"], ["SRV-APP-02", "26", "24", "Dos copias fallidas sin reproceso"],
+                           ["SRV-DB-01", "182", "182", "Sin novedad"], ["SRV-FILE-01", "26", "25", "Una copia fallida con reproceso"]]},
+            ],
+            conclusiones=[{"tipo": "subtitulo", "texto": "1.1 Pruebas de restauración sin evidencia formal"},
+                          {"tipo": "parrafo", "texto": "En el periodo evaluado no se encontró acta de dos de las cuatro "
+                           "pruebas trimestrales de restauración."}],
+        )
+        a2 = Alcance(referencia="AP.PT.A2", nombre="Centro de datos", area_proceso="Infraestructura TI",
+                     elaboro_id=junior.id,
+                     objetivos=["Verificar los controles de acceso físico y ambientales del centro de datos."])
         h1 = Hallazgo(
             titulo="Pruebas de restauración sin evidencia formal",
             antecedente="La política de respaldo exige una prueba de restauración trimestral documentada.",
@@ -122,8 +152,41 @@ def main() -> None:
         db.add_all([ti, procesos, seguridad])
         db.flush()
         usuarios["junior@folio.demo"].accesos = [AccesoAuditoria(auditoria_id=seguridad.id, nivel="ver")]
+        _imagen_de_ejemplo(db, a1, junior.id)
         db.commit()
         print(f"Datos de demostración cargados. Contraseña de los usuarios demo: {clave}")
+
+
+def _imagen_de_ejemplo(db, papel: Alcance, usuario_id: int) -> None:
+    """Agrega al papel AP.PT.A1 una captura ficticia de un correo, como evidencia de ejemplo."""
+    import uuid
+
+    from PIL import Image, ImageDraw
+
+    from .routers.papeles import carpeta_imagenes
+
+    imagen = Image.new("RGB", (900, 260), "white")
+    dibujo = ImageDraw.Draw(imagen)
+    dibujo.rectangle([0, 0, 899, 259], outline="#B8C4D6", width=2)
+    lineas = ["De: Coordinador de infraestructura (ejemplo)", "Para: Auditoría Interna",
+              "Asunto: RE: Solicitud de reporte de copias de respaldo", "",
+              "Buenos días, adjunto el reporte de ejecución de las copias del periodo solicitado.",
+              "Quedo atento a cualquier inquietud.", "", "(Imagen generada como ejemplo; no es una evidencia real)"]
+    for i, texto in enumerate(lineas):
+        dibujo.text((24, 20 + i * 28), texto, fill="#1F2937")
+    nombre = f"{uuid.uuid4().hex}.png"
+    imagen.save(carpeta_imagenes() / nombre, "PNG")
+    registro = ImagenPapel(papel_id=papel.id, archivo=nombre, ancho=900, alto=260, subido_por=usuario_id)
+    db.add(registro)
+    db.flush()
+    papel.trabajo_realizado = [
+        papel.trabajo_realizado[0],
+        {"tipo": "parrafo", "texto": "El coordinador de infraestructura compartió el reporte de ejecución mediante "
+                                     "el siguiente correo electrónico:"},
+        {"tipo": "imagen", "imagen_id": registro.id, "pie": "Correo con el reporte de ejecución (ejemplo)",
+         "ancho": "completa"},
+        *papel.trabajo_realizado[1:],
+    ]
 
 
 if __name__ == "__main__":

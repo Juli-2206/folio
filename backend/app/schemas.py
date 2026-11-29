@@ -4,7 +4,7 @@ Swagger (OpenAPI) toma estos esquemas para documentar la API automáticamente.
 """
 import re
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
@@ -249,16 +249,145 @@ class HallazgoOut(HallazgoBase):
     comentarios: list[ComentarioOut]
 
 
-# ---------- Alcances ----------
-class AlcanceIn(BaseModel):
+# ---------- Papeles de trabajo (AP.PT.Ax) ----------
+# El contenido libre de cada sección es una lista de bloques. Guardar bloques (y no HTML)
+# evita inyectar código en la página y permite armar el Word con el formato institucional.
+Texto = Field(default="", max_length=10_000)
+
+
+class BloqueParrafo(BaseModel):
+    tipo: Literal["parrafo"]
+    texto: str = Texto
+
+
+class BloqueSubtitulo(BaseModel):
+    tipo: Literal["subtitulo"]
+    texto: str = Field(default="", max_length=500)
+
+
+class BloqueLista(BaseModel):
+    tipo: Literal["lista"]
+    estilo: Literal["vinetas", "flechas", "numeros"] = "vinetas"
+    items: list[str] = Field(default_factory=list, max_length=200)
+
+    @field_validator("items")
+    @classmethod
+    def _items(cls, valor: list[str]) -> list[str]:
+        if any(len(i) > 5_000 for i in valor):
+            raise ValueError("Cada elemento de la lista admite máximo 5.000 caracteres")
+        return valor
+
+
+class BloqueTabla(BaseModel):
+    tipo: Literal["tabla"]
+    encabezados: list[str] = Field(min_length=1, max_length=15)
+    filas: list[list[str]] = Field(default_factory=list, max_length=500)
+    numerar: bool = False  # agrega la columna "#" como en el formato
+
+    @model_validator(mode="after")
+    def _forma(self):
+        columnas = len(self.encabezados)
+        if any(len(f) != columnas for f in self.filas):
+            raise ValueError("Todas las filas de la tabla deben tener el mismo número de columnas que el encabezado")
+        if any(len(c) > 2_000 for f in self.filas for c in f) or any(len(c) > 200 for c in self.encabezados):
+            raise ValueError("Una celda de la tabla supera el tamaño máximo")
+        return self
+
+
+class BloqueImagen(BaseModel):
+    tipo: Literal["imagen"]
+    imagen_id: int
+    pie: str = Field(default="", max_length=300)
+    ancho: Literal["pequena", "media", "completa"] = "completa"
+
+
+Bloque = Annotated[
+    BloqueParrafo | BloqueSubtitulo | BloqueLista | BloqueTabla | BloqueImagen, Field(discriminator="tipo")
+]
+Bloques = Annotated[list[Bloque], Field(max_length=300)]
+
+
+def _limpiar_lista(valor: list[str]) -> list[str]:
+    limpios = [v.strip() for v in valor if v and v.strip()]
+    if any(len(v) > 1_000 for v in limpios):
+        raise ValueError("Cada elemento admite máximo 1.000 caracteres")
+    return limpios
+
+
+class PapelCrear(BaseModel):
     referencia: str = Field(pattern=r"^AP\.PT\.A\d{1,2}$", examples=["AP.PT.A1"])
-    nombre: str = Field(min_length=3, max_length=200)
-    objetivos: str = ""
+    nombre: str = Field(min_length=3, max_length=200, description="Nombre del papel de trabajo")
+    area_proceso: str = Field(default="", max_length=200)
 
 
-class AlcanceOut(AlcanceIn):
+class PapelActualizar(BaseModel):
+    """Cambios a un papel de trabajo. Solo se modifican los campos enviados."""
+
+    version: int = Field(description="Versión que se editó; si otra persona guardó antes, la API responde 409")
+    nombre: str | None = Field(default=None, min_length=3, max_length=200)
+    area_proceso: str | None = Field(default=None, max_length=200)
+    elaboro_id: int | None = None
+    reviso_id: int | None = None
+    riesgos: list[str] | None = Field(default=None, max_length=50)
+    objetivos: list[str] | None = Field(default=None, max_length=50)
+    detalle_prueba: Bloques | None = None
+    informacion_utilizada: Bloques | None = None
+    trabajo_realizado: Bloques | None = None
+    conclusiones: Bloques | None = None
+
+    _listas = field_validator("riesgos", "objetivos")(lambda cls, v: _limpiar_lista(v) if v is not None else v)
+
+
+class ReabrirIn(BaseModel):
+    motivo: str = Field(min_length=10, max_length=1000)
+
+
+class UsuarioCorto(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
+    nombre: str
+
+
+class ImagenOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    ancho: int
+    alto: int
+
+
+class PapelResumen(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    referencia: str
+    nombre: str
+    area_proceso: str
+    estado: str
+    elaboro: UsuarioCorto | None = None
+    cerrado_en: datetime | None = None
+    actualizado_en: datetime | None = None
+
+
+class PapelOut(PapelResumen):
+    auditoria_id: int
+    reviso: UsuarioCorto | None = None
+    cerrado_por: UsuarioCorto | None = None
+    riesgos: list[str]
+    objetivos: list[str]
+    detalle_prueba: list[Bloque]
+    informacion_utilizada: list[Bloque]
+    trabajo_realizado: list[Bloque]
+    conclusiones: list[Bloque]
+    version: int
+    # Datos de contexto para la pantalla
+    fecha_auditoria: str = ""
+    editable: bool = False
+    acceso: str = "ver"
+    pendientes_cierre: list[str] = []
+
+
+class AlcanceOut(PapelResumen):
+    """Papel de trabajo dentro del detalle de la auditoría, con sus hallazgos."""
+
     hallazgos: list[HallazgoOut]
 
 

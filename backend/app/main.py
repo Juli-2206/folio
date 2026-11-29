@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .database import Base, engine
-from .routers import admin, auditorias, auth, bitacora, fotos
+from .routers import admin, auditorias, auth, bitacora, fotos, papeles
 
 DESCRIPCION = """
 **Folio** registra una sola vez la información de cada auditoría interna
@@ -28,7 +28,7 @@ tags_metadata = [
     {"name": "Autenticación", "description": "Inicio y cierre de sesión con JWT."},
     {"name": "Auditorías", "description": "Creación y consulta de auditorías."},
     {"name": "Alcance", "description": "Macrotemas del alcance de la auditoría; el de aspectos generales se agrega siempre al final."},
-    {"name": "Alcances", "description": "Papeles de trabajo (AP.PT.Ax) de cada auditoría."},
+    {"name": "Papeles de trabajo", "description": "Papeles de trabajo AP.PT.Ax: se alimentan durante la auditoría (texto, listas, tablas e imágenes) y se cierran al final."},
     {"name": "Cronograma", "description": "Fases de la auditoría y sus ampliaciones."},
     {"name": "Equipo auditor", "description": "Integrantes de la auditoría y su cargo en ella."},
     {"name": "Fotos de perfil", "description": "Fotos opcionales de los usuarios (JPG, PNG o WEBP, máx. 2 MB)."},
@@ -103,3 +103,4 @@ app.include_router(auditorias.router)
 app.include_router(bitacora.router)
 app.include_router(admin.router)
 app.include_router(fotos.router)
+app.include_router(papeles.router)

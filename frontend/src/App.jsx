@@ -11,6 +11,7 @@ import LoginPage from "./pages/LoginPage";
 import MiCuentaPage from "./pages/MiCuentaPage";
 import NuevaAuditoriaPage from "./pages/NuevaAuditoriaPage";
 import NoEncontradaPage from "./pages/NoEncontradaPage";
+import PapelTrabajoPage from "./pages/PapelTrabajoPage";
 
 // Rutas y navegación de Folio con React Router.
 export default function App() {
@@ -35,6 +36,7 @@ export default function App() {
           }
         />
         <Route path="/auditorias/:id" element={<AuditoriaDetallePage />} />
+        <Route path="/auditorias/:id/papeles/:papelId" element={<PapelTrabajoPage />} />
         <Route path="/mi-cuenta" element={<MiCuentaPage />} />
         <Route
           path="/admin"

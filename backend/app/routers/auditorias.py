@@ -14,7 +14,7 @@ from ..models import (
 from ..permisos import CARGOS, CARGOS_APRUEBAN, aspectos_generales, cargo_texto
 from ..schemas import (
     AmpliacionIn, CandidatoOut, EquipoIn, FaseOut, MacrotemaFijoOut, MacrotemaIn, MacrotemaOut, MiembroIn, MiembroOut, MoverIn,
-    AlcanceIn, AlcanceOut, AuditoriaIn, AuditoriaOut, AuditoriaResumen, ComentarioIn,
+    AuditoriaIn, AuditoriaOut, AuditoriaResumen, ComentarioIn,
     ComentarioOut, HallazgoIn, HallazgoOut, HallazgoUpdate,
 )
 from ..informe import generar_informe
@@ -141,25 +141,7 @@ def detalle(auditoria_id: int, db: Session = Depends(get_db),
     return _detalle(_auditoria(db, auditoria_id, usuario), usuario)
 
 
-# ---------- alcances (papeles de trabajo) ----------
-@router.post("/{auditoria_id}/alcances", response_model=AlcanceOut, status_code=201, tags=["Alcances"],
-             summary="Agregar alcance (papel de trabajo AP.PT.Ax)")
-def crear_alcance(auditoria_id: int, datos: AlcanceIn, request: Request, db: Session = Depends(get_db),
-                  usuario: Usuario = Depends(require_permiso("auditorias.editar"))):
-    auditoria = _auditoria(db, auditoria_id, usuario, editar=True)
-    _editable(auditoria)
-    if any(a.referencia == datos.referencia for a in auditoria.alcances):
-        raise HTTPException(status_code=409, detail="Esa referencia ya existe en la auditoría")
-    alcance = Alcance(auditoria_id=auditoria.id, **datos.model_dump())
-    db.add(alcance)
-    db.flush()
-    registrar(db, request, usuario.email, "crear", "alcance", alcance.id, datos.referencia)
-    db.commit()
-    db.refresh(alcance)
-    return alcance
-
-
-# ---------- hallazgos ----------
+# ---------- hallazgos (se registran sobre un papel de trabajo) ----------
 @router.post("/alcances/{alcance_id}/hallazgos", response_model=HallazgoOut, status_code=201,
              tags=["Hallazgos"], summary="Registrar hallazgo con sus planes de acción")
 def crear_hallazgo(alcance_id: int, datos: HallazgoIn, request: Request, db: Session = Depends(get_db),

@@ -1,6 +1,6 @@
 """Modelo de datos de Folio.
 
-Auditoría → Alcance (papel de trabajo AP.PT.Ax) → Hallazgo → Plan de acción.
+Auditoría → Alcance (papel de trabajo AP.PT.Ax, con sus imágenes) → Hallazgo → Plan de acción.
 Cada auditoría pertenece a un Perfil (Procesos, Centros Operativos, TI & SI).
 Cada usuario tiene un Rol (con sus permisos) y uno o varios Perfiles.
 """
@@ -142,18 +142,66 @@ class Auditoria(Base):
 
 
 class Alcance(Base):
+    """Papel de trabajo (AP.PT.Ax): un documento independiente del informe.
+
+    Sigue la estructura del formato institucional: 1. Identificación de la auditoría,
+    2. Identificación del control (riesgos y objetivos de la prueba) y 3. Definición de la prueba
+    (detalle, información utilizada, trabajo realizado y conclusiones). El contenido de las
+    secciones de texto libre se guarda como una lista de bloques (párrafo, lista, tabla, imagen).
+    Se va alimentando durante la auditoría y al final se cierra (queda de solo lectura).
+    """
+
     __tablename__ = "alcances"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     auditoria_id: Mapped[int] = mapped_column(ForeignKey("auditorias.id"))
     referencia: Mapped[str] = mapped_column(String(20))  # AP.PT.A1, AP.PT.A2...
     nombre: Mapped[str] = mapped_column(String(200))
-    objetivos: Mapped[str] = mapped_column(Text, default="")
+    area_proceso: Mapped[str] = mapped_column(String(200), default="")
+    elaboro_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    reviso_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    riesgos: Mapped[list[str]] = mapped_column(JSON, default=list)
+    objetivos: Mapped[list[str]] = mapped_column(JSON, default=list)  # objetivos de la prueba sustantiva
+    detalle_prueba: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    informacion_utilizada: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    trabajo_realizado: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    conclusiones: Mapped[list[dict]] = mapped_column(JSON, default=list)
+    estado: Mapped[str] = mapped_column(String(10), default="abierto")  # abierto | cerrado
+    cerrado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
+    cerrado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)  # control de concurrencia optimista
+    actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora, onupdate=ahora)
 
     auditoria: Mapped[Auditoria] = relationship(back_populates="alcances")
+    elaboro: Mapped["Usuario | None"] = relationship(foreign_keys=[elaboro_id], lazy="joined")
+    reviso: Mapped["Usuario | None"] = relationship(foreign_keys=[reviso_id], lazy="joined")
+    cerrado_por: Mapped["Usuario | None"] = relationship(foreign_keys=[cerrado_por_id], lazy="joined")
+    imagenes: Mapped[list["ImagenPapel"]] = relationship(back_populates="papel", cascade="all, delete-orphan")
     hallazgos: Mapped[list["Hallazgo"]] = relationship(
         back_populates="alcance", cascade="all, delete-orphan", order_by="Hallazgo.id"
     )
+
+    SECCIONES = ("detalle_prueba", "informacion_utilizada", "trabajo_realizado", "conclusiones")
+
+
+class ImagenPapel(Base):
+    """Imagen cargada a un papel de trabajo (evidencia, captura de un correo...).
+
+    El archivo se vuelve a codificar al subirlo y se guarda fuera de la carpeta web con un
+    nombre aleatorio; solo se entrega por la API a quien tiene acceso a la auditoría.
+    """
+
+    __tablename__ = "imagenes_papel"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    papel_id: Mapped[int] = mapped_column(ForeignKey("alcances.id", ondelete="CASCADE"), index=True)
+    archivo: Mapped[str] = mapped_column(String(80))
+    ancho: Mapped[int] = mapped_column(Integer)
+    alto: Mapped[int] = mapped_column(Integer)
+    subido_por: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+    creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora)
+
+    papel: Mapped[Alcance] = relationship(back_populates="imagenes")
 
 
 class Hallazgo(Base):

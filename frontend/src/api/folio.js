@@ -19,8 +19,21 @@ export const listarAuditorias = (perfilId) =>
 export const obtenerAuditoria = (id) => api.get(`/api/auditorias/${id}`).then((r) => r.data);
 export const crearAuditoria = (datos) => api.post("/api/auditorias", datos).then((r) => r.data);
 
-export const crearAlcance = (auditoriaId, datos) =>
-  api.post(`/api/auditorias/${auditoriaId}/alcances`, datos).then((r) => r.data);
+// ---------- Papeles de trabajo (AP.PT.Ax) ----------
+export const crearPapel = (auditoriaId, datos) =>
+  api.post(`/api/auditorias/${auditoriaId}/papeles`, datos).then((r) => r.data);
+export const obtenerPapel = (id) => api.get(`/api/papeles/${id}`).then((r) => r.data);
+export const guardarPapel = (id, datos) => api.put(`/api/papeles/${id}`, datos).then((r) => r.data);
+export const eliminarPapel = (id) => api.delete(`/api/papeles/${id}`);
+export const cerrarPapel = (id) => api.post(`/api/papeles/${id}/cerrar`).then((r) => r.data);
+export const reabrirPapel = (id, motivo) => api.post(`/api/papeles/${id}/reabrir`, { motivo }).then((r) => r.data);
+export function subirImagenPapel(papelId, archivo) {
+  const datos = new FormData();
+  datos.append("archivo", archivo);
+  return api.post(`/api/papeles/${papelId}/imagenes`, datos).then((r) => r.data);
+}
+export const obtenerImagenPapel = (imagenId) =>
+  api.get(`/api/papeles/imagenes/${imagenId}`, { responseType: "blob" }).then((r) => r.data);
 
 export const crearHallazgo = (alcanceId, datos) =>
   api.post(`/api/auditorias/alcances/${alcanceId}/hallazgos`, datos).then((r) => r.data);
@@ -71,6 +84,8 @@ async function descargar(url, nombre) {
   enlace.click();
   URL.revokeObjectURL(enlace.href);
 }
+export const descargarPapel = (papel, codigoAuditoria) =>
+  descargar(`/api/papeles/${papel.id}/documento.docx`, `${papel.referencia}_${codigoAuditoria}.docx`);
 export const descargarInforme = (auditoria) =>
   descargar(`/api/auditorias/${auditoria.id}/informe.docx`, `Informe_${auditoria.codigo}.docx`);
 

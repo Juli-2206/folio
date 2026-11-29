@@ -32,6 +32,11 @@ class Settings:
         # Carpeta de fotos de perfil (fuera de la carpeta web; se sirven por la API con autenticación)
         self.fotos_dir = os.getenv("FOTOS_DIR", "./uploads/fotos")
         self.foto_max_bytes = int(os.getenv("FOTO_MAX_BYTES", str(2 * 1024 * 1024)))
+        # Imágenes de los papeles de trabajo (evidencias); también fuera de la carpeta web
+        self.papeles_dir = os.getenv("PAPELES_DIR", "./uploads/papeles")
+        self.imagen_max_bytes = int(os.getenv("IMAGEN_MAX_BYTES", str(5 * 1024 * 1024)))
+        # Logo para el encabezado de los documentos (opcional). Sin él se escribe "Auditoría Interna".
+        self.logo_documentos = os.getenv("LOGO_DOCUMENTOS", "")
 
 
 settings = Settings()

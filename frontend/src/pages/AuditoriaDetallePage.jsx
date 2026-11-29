@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { mensajeError } from "../api/client";
-import { cambiarEstado, crearAlcance, descargarInforme, editarEquipo, obtenerAuditoria } from "../api/folio";
+import { cambiarEstado, descargarInforme, editarEquipo, obtenerAuditoria } from "../api/folio";
 import AlcanceAuditoria from "../components/AlcanceAuditoria";
 import AmpliarFaseModal from "../components/AmpliarFaseModal";
 import Cronograma from "../components/Cronograma";
@@ -10,6 +10,7 @@ import EquipoSelector from "../components/EquipoSelector";
 import EstadoBadge from "../components/EstadoBadge";
 import HallazgoCard from "../components/HallazgoCard";
 import HallazgoForm from "../components/HallazgoForm";
+import PapelesTrabajo from "../components/PapelesTrabajo";
 import { useAuth } from "../context/AuthContext";
 import { useApi } from "../hooks/useApi";
 
@@ -18,7 +19,6 @@ export default function AuditoriaDetallePage() {
   const { puede } = useAuth();
   const { datos: auditoria, cargando, error, recargar } = useApi(() => obtenerAuditoria(id), [id]);
 
-  const [alcance, setAlcance] = useState({ referencia: "", nombre: "" });
   const [formHallazgo, setFormHallazgo] = useState(null); // id del alcance con formulario abierto
   const [aviso, setAviso] = useState("");
   const [ampliando, setAmpliando] = useState(false);
@@ -44,12 +44,6 @@ export default function AuditoriaDetallePage() {
     }
   }
 
-  async function agregarAlcance(e) {
-    e.preventDefault();
-    await ejecutar(crearAlcance(auditoria.id, alcance));
-    setAlcance({ referencia: "", nombre: "" });
-  }
-
   return (
     <section>
       <p>
@@ -66,7 +60,7 @@ export default function AuditoriaDetallePage() {
         <div className="acciones">
           {puede("informe.descargar") && (
             <button className="secundario" onClick={() => ejecutar(descargarInforme(auditoria))}>
-              Descargar informe (.docx)
+              Generar informe final (.docx)
             </button>
           )}
           {auditoria.estado === "borrador" && puede("auditorias.enviar_revision") && !lectura && <button onClick={() => ejecutar(cambiarEstado(auditoria.id, "enviar-revision"))}>Enviar a revisión</button>}
@@ -179,7 +173,13 @@ export default function AuditoriaDetallePage() {
 
       <AlcanceAuditoria auditoria={auditoria} editable={editable} alCambiar={recargar} />
 
-      <h2>Papeles de trabajo (AP.PT.Ax)</h2>
+      <PapelesTrabajo
+        auditoria={auditoria}
+        puedeCrear={puede("auditorias.editar") && !lectura && auditoria.estado !== "aprobada"}
+      />
+
+      <h2>Hallazgos y planes de acción</h2>
+      <p className="sutil pequeno">Por ahora se registran por papel de trabajo; en la siguiente etapa tendrán su propio módulo.</p>
       {auditoria.alcances.map((a) => (
         <div key={a.id} className="tarjeta alcance">
           <div className="encabezado">
@@ -192,7 +192,7 @@ export default function AuditoriaDetallePage() {
               </button>
             )}
           </div>
-          {a.hallazgos.length === 0 && <p className="sutil">Sin hallazgos en este alcance.</p>}
+          {a.hallazgos.length === 0 && <p className="sutil">Sin hallazgos en este papel de trabajo.</p>}
           {a.hallazgos.map((h) => {
             contador += 1;
             return (
@@ -219,24 +219,6 @@ export default function AuditoriaDetallePage() {
         </div>
       ))}
 
-      {editable && (
-        <form className="fila tarjeta" onSubmit={agregarAlcance}>
-          <label>
-            Referencia
-            <input
-              value={alcance.referencia}
-              onChange={(e) => setAlcance({ ...alcance, referencia: e.target.value })}
-              placeholder="AP.PT.A3"
-              required
-            />
-          </label>
-          <label className="ancho">
-            Nombre del alcance
-            <input value={alcance.nombre} onChange={(e) => setAlcance({ ...alcance, nombre: e.target.value })} required />
-          </label>
-          <button>Agregar alcance</button>
-        </form>
-      )}
     </section>
   );
 }

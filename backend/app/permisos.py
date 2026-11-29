@@ -16,7 +16,9 @@ CATALOGO: dict[str, dict[str, str]] = {
     "revision.devolver": {"grupo": "Revisión", "descripcion": "Devolver una auditoría para corrección"},
     "auditorias.aprobar": {"grupo": "Aprobación", "descripcion": "Dar la aprobación final"},
     "perfiles.todos": {"grupo": "Aprobación", "descripcion": "Ver y aprobar auditorías de todos los perfiles"},
-    "informe.descargar": {"grupo": "Documentos", "descripcion": "Descargar el informe en Word"},
+    "informe.descargar": {"grupo": "Documentos", "descripcion": "Descargar el informe y los papeles de trabajo en Word"},
+    "papeles.cerrar": {"grupo": "Documentos", "descripcion": "Cerrar los papeles de trabajo al final de la auditoría"},
+    "papeles.reabrir": {"grupo": "Documentos", "descripcion": "Reabrir un papel de trabajo cerrado (con motivo)"},
     "usuarios.administrar": {"grupo": "Administración", "descripcion": "Crear y editar usuarios, restablecer contraseñas"},
     "roles.administrar": {"grupo": "Administración", "descripcion": "Crear y editar roles y sus permisos"},
     "perfiles.administrar": {"grupo": "Administración", "descripcion": "Crear y editar perfiles"},
@@ -34,12 +36,12 @@ ROLES_INICIALES = {
     "Auditor Senior": (
         "Registra y revisa las auditorías de sus perfiles.",
         ["auditorias.ver", "auditorias.crear", "auditorias.editar", "auditorias.enviar_revision", "fases.ampliar",
-         "revision.comentar", "revision.resolver", "revision.devolver", "informe.descargar"],
+         "revision.comentar", "revision.resolver", "revision.devolver", "informe.descargar", "papeles.cerrar"],
     ),
     "Auditor General": (
         "Revisa y aprueba las auditorías de todos los perfiles y administra la aplicación.",
         ["auditorias.ver", "fases.ampliar", "revision.comentar", "revision.resolver", "revision.devolver",
-         "auditorias.aprobar", "perfiles.todos", "informe.descargar",
+         "auditorias.aprobar", "perfiles.todos", "informe.descargar", "papeles.cerrar", "papeles.reabrir",
          "usuarios.administrar", "roles.administrar", "perfiles.administrar", "bitacora.ver"],
     ),
 }
