@@ -1,0 +1,149 @@
+import { useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { mensajeError } from "../api/client";
+import { cambiarEstado, crearAlcance, descargarInforme, obtenerAuditoria } from "../api/folio";
+import EstadoBadge from "../components/EstadoBadge";
+import HallazgoCard from "../components/HallazgoCard";
+import HallazgoForm from "../components/HallazgoForm";
+import { puede, useAuth } from "../context/AuthContext";
+import { useApi } from "../hooks/useApi";
+
+export default function AuditoriaDetallePage() {
+  const { id } = useParams(); // parámetro dinámico de la ruta /auditorias/:id
+  const { usuario } = useAuth();
+  const { datos: auditoria, cargando, error, recargar } = useApi(() => obtenerAuditoria(id), [id]);
+
+  const [alcance, setAlcance] = useState({ referencia: "", nombre: "" });
+  const [formHallazgo, setFormHallazgo] = useState(null); // id del alcance con formulario abierto
+  const [aviso, setAviso] = useState("");
+
+  if (cargando && !auditoria) return <p>Cargando…</p>;
+  if (error) return <p className="error">{error}</p>;
+
+  const editable = auditoria.estado === "borrador" && puede.editar(usuario);
+  let contador = 0;
+
+  async function ejecutar(promesa) {
+    setAviso("");
+    try {
+      await promesa;
+      await recargar();
+    } catch (err) {
+      setAviso(mensajeError(err));
+    }
+  }
+
+  async function agregarAlcance(e) {
+    e.preventDefault();
+    await ejecutar(crearAlcance(auditoria.id, alcance));
+    setAlcance({ referencia: "", nombre: "" });
+  }
+
+  return (
+    <section>
+      <p>
+        <Link to="/auditorias">← Auditorías</Link>
+      </p>
+      <div className="encabezado">
+        <div>
+          <h1>{auditoria.nombre}</h1>
+          <p className="sutil">
+            {auditoria.codigo} · Periodo {auditoria.periodo_desde} a {auditoria.periodo_hasta}{" "}
+            <EstadoBadge estado={auditoria.estado} />
+          </p>
+        </div>
+        <div className="acciones">
+          <button className="secundario" onClick={() => ejecutar(descargarInforme(auditoria))}>
+            Descargar informe (.docx)
+          </button>
+          {editable && <button onClick={() => ejecutar(cambiarEstado(auditoria.id, "enviar-revision"))}>Enviar a revisión</button>}
+          {auditoria.estado === "en_revision" && puede.revisar(usuario) && (
+            <button className="secundario" onClick={() => ejecutar(cambiarEstado(auditoria.id, "devolver"))}>
+              Devolver para corrección
+            </button>
+          )}
+          {auditoria.estado === "en_revision" && puede.aprobar(usuario) && (
+            <button onClick={() => ejecutar(cambiarEstado(auditoria.id, "aprobar"))}>Aprobar</button>
+          )}
+        </div>
+      </div>
+      {aviso && <p className="error">{aviso}</p>}
+
+      <div className="resumen">
+        <div>
+          <strong>{auditoria.conteo_por_nivel.alto ?? 0}</strong> riesgo alto
+        </div>
+        <div>
+          <strong>{auditoria.conteo_por_nivel.medio ?? 0}</strong> riesgo medio
+        </div>
+        <div>
+          <strong>{auditoria.conteo_por_nivel.bajo ?? 0}</strong> riesgo bajo
+        </div>
+        <div>
+          <strong>{auditoria.comentarios_abiertos}</strong> comentarios abiertos
+        </div>
+      </div>
+
+      <h2>Objetivo</h2>
+      <p>{auditoria.objetivo}</p>
+
+      <h2>Alcances (papeles de trabajo)</h2>
+      {auditoria.alcances.map((a) => (
+        <div key={a.id} className="tarjeta alcance">
+          <div className="encabezado">
+            <h3>
+              {a.referencia} · {a.nombre}
+            </h3>
+            {editable && formHallazgo !== a.id && (
+              <button className="secundario" onClick={() => setFormHallazgo(a.id)}>
+                + Hallazgo
+              </button>
+            )}
+          </div>
+          {a.hallazgos.length === 0 && <p className="sutil">Sin hallazgos en este alcance.</p>}
+          {a.hallazgos.map((h) => {
+            contador += 1;
+            return (
+              <HallazgoCard
+                key={h.id}
+                hallazgo={h}
+                numero={`2.${contador}`}
+                estadoAuditoria={auditoria.estado}
+                alCambiar={recargar}
+              />
+            );
+          })}
+          {formHallazgo === a.id && (
+            <HallazgoForm
+              alcanceId={a.id}
+              alGuardar={() => {
+                setFormHallazgo(null);
+                recargar();
+              }}
+              alCancelar={() => setFormHallazgo(null)}
+            />
+          )}
+        </div>
+      ))}
+
+      {editable && (
+        <form className="fila tarjeta" onSubmit={agregarAlcance}>
+          <label>
+            Referencia
+            <input
+              value={alcance.referencia}
+              onChange={(e) => setAlcance({ ...alcance, referencia: e.target.value })}
+              placeholder="AP.PT.A3"
+              required
+            />
+          </label>
+          <label className="ancho">
+            Nombre del alcance
+            <input value={alcance.nombre} onChange={(e) => setAlcance({ ...alcance, nombre: e.target.value })} required />
+          </label>
+          <button>Agregar alcance</button>
+        </form>
+      )}
+    </section>
+  );
+}

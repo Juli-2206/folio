@@ -1,0 +1,26 @@
+# Levanta Folio completo: docker compose up --build
+# API + Swagger: http://localhost:8000/docs   ·   Aplicación: http://localhost:8080
+services:
+  api:
+    build: ./backend
+    env_file: ./backend/.env
+    environment:
+      DATABASE_URL: sqlite:////data/folio.db
+      CORS_ORIGINS: http://localhost:8080
+    volumes:
+      - folio-data:/data
+    ports:
+      - "8000:8000"
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: http://localhost:8000
+    depends_on:
+      - api
+    ports:
+      - "8080:80"
+
+volumes:
+  folio-data:

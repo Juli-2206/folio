@@ -1,0 +1,219 @@
+"""Recursos REST de Folio: auditorías, alcances, hallazgos, comentarios y flujo de aprobación."""
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..informe import generar_informe
+from ..models import Alcance, Auditoria, Comentario, Hallazgo, PlanAccion, Usuario
+from ..schemas import (
+    AlcanceIn, AlcanceOut, AuditoriaIn, AuditoriaOut, AuditoriaResumen, ComentarioIn,
+    ComentarioOut, HallazgoIn, HallazgoOut, HallazgoUpdate,
+)
+from ..security import registrar, require_roles
+
+router = APIRouter(prefix="/api/auditorias", tags=["Auditorías"])
+
+LECTURA = ("auditor", "auditor_senior", "auditor_general", "consulta", "administrador")
+EDICION = ("auditor", "auditor_senior")
+REVISION = ("auditor_senior", "auditor_general")
+
+
+# ---------- utilidades ----------
+def _auditoria(db: Session, auditoria_id: int) -> Auditoria:
+    auditoria = db.get(Auditoria, auditoria_id)
+    if auditoria is None:
+        raise HTTPException(status_code=404, detail="Auditoría no encontrada")
+    return auditoria
+
+
+def _editable(auditoria: Auditoria) -> None:
+    if auditoria.estado != "borrador":
+        raise HTTPException(status_code=409, detail="La auditoría no está en borrador; no se puede modificar")
+
+
+def _hallazgo(db: Session, hallazgo_id: int) -> Hallazgo:
+    hallazgo = db.get(Hallazgo, hallazgo_id)
+    if hallazgo is None:
+        raise HTTPException(status_code=404, detail="Hallazgo no encontrado")
+    return hallazgo
+
+
+def _detalle(auditoria: Auditoria) -> AuditoriaOut:
+    salida = AuditoriaOut.model_validate(auditoria)
+    hallazgos = [h for a in auditoria.alcances for h in a.hallazgos]
+    salida.conteo_por_nivel = {n: sum(1 for h in hallazgos if h.nivel_riesgo == n) for n in ("alto", "medio", "bajo")}
+    salida.comentarios_abiertos = sum(1 for h in hallazgos for c in h.comentarios if not c.resuelto)
+    return salida
+
+
+# ---------- auditorías ----------
+@router.get("", response_model=list[AuditoriaResumen], summary="Listar auditorías")
+def listar(db: Session = Depends(get_db), _: Usuario = Depends(require_roles(*LECTURA))):
+    return db.scalars(select(Auditoria).order_by(Auditoria.creado_en.desc())).all()
+
+
+@router.post("", response_model=AuditoriaOut, status_code=201, summary="Crear auditoría")
+def crear(datos: AuditoriaIn, request: Request, db: Session = Depends(get_db),
+          usuario: Usuario = Depends(require_roles(*EDICION))):
+    if db.scalar(select(Auditoria).where(Auditoria.codigo == datos.codigo)):
+        raise HTTPException(status_code=409, detail="Ya existe una auditoría con ese código")
+    auditoria = Auditoria(**datos.model_dump(), creado_por=usuario.id)
+    db.add(auditoria)
+    db.flush()
+    registrar(db, request, usuario.email, "crear", "auditoria", auditoria.id, datos.codigo)
+    db.commit()
+    db.refresh(auditoria)
+    return _detalle(auditoria)
+
+
+@router.get("/{auditoria_id}", response_model=AuditoriaOut, summary="Detalle de una auditoría")
+def detalle(auditoria_id: int, db: Session = Depends(get_db), _: Usuario = Depends(require_roles(*LECTURA))):
+    return _detalle(_auditoria(db, auditoria_id))
+
+
+# ---------- alcances (papeles de trabajo) ----------
+@router.post("/{auditoria_id}/alcances", response_model=AlcanceOut, status_code=201, tags=["Alcances"],
+             summary="Agregar alcance (papel de trabajo AP.PT.Ax)")
+def crear_alcance(auditoria_id: int, datos: AlcanceIn, request: Request, db: Session = Depends(get_db),
+                  usuario: Usuario = Depends(require_roles(*EDICION))):
+    auditoria = _auditoria(db, auditoria_id)
+    _editable(auditoria)
+    if any(a.referencia == datos.referencia for a in auditoria.alcances):
+        raise HTTPException(status_code=409, detail="Esa referencia ya existe en la auditoría")
+    alcance = Alcance(auditoria_id=auditoria.id, **datos.model_dump())
+    db.add(alcance)
+    db.flush()
+    registrar(db, request, usuario.email, "crear", "alcance", alcance.id, datos.referencia)
+    db.commit()
+    db.refresh(alcance)
+    return alcance
+
+
+# ---------- hallazgos ----------
+@router.post("/alcances/{alcance_id}/hallazgos", response_model=HallazgoOut, status_code=201,
+             tags=["Hallazgos"], summary="Registrar hallazgo con sus planes de acción")
+def crear_hallazgo(alcance_id: int, datos: HallazgoIn, request: Request, db: Session = Depends(get_db),
+                   usuario: Usuario = Depends(require_roles(*EDICION))):
+    alcance = db.get(Alcance, alcance_id)
+    if alcance is None:
+        raise HTTPException(status_code=404, detail="Alcance no encontrado")
+    _editable(alcance.auditoria)
+    hallazgo = Hallazgo(alcance_id=alcance.id, **datos.model_dump(exclude={"planes"}))
+    hallazgo.planes = [PlanAccion(**p.model_dump()) for p in datos.planes]
+    db.add(hallazgo)
+    db.flush()
+    registrar(db, request, usuario.email, "crear", "hallazgo", hallazgo.id, datos.titulo)
+    db.commit()
+    db.refresh(hallazgo)
+    return hallazgo
+
+
+@router.put("/hallazgos/{hallazgo_id}", response_model=HallazgoOut, tags=["Hallazgos"],
+            summary="Corregir un hallazgo (atiende comentarios de revisión)")
+def actualizar_hallazgo(hallazgo_id: int, datos: HallazgoUpdate, request: Request, db: Session = Depends(get_db),
+                        usuario: Usuario = Depends(require_roles(*EDICION))):
+    hallazgo = _hallazgo(db, hallazgo_id)
+    _editable(hallazgo.alcance.auditoria)
+    cambios = []
+    for campo, valor in datos.model_dump().items():
+        if getattr(hallazgo, campo) != valor:
+            cambios.append(campo)
+            setattr(hallazgo, campo, valor)
+    registrar(db, request, usuario.email, "editar", "hallazgo", hallazgo.id, "campos: " + ", ".join(cambios))
+    db.commit()
+    db.refresh(hallazgo)
+    return hallazgo
+
+
+# ---------- revisión ----------
+@router.post("/hallazgos/{hallazgo_id}/comentarios", response_model=ComentarioOut, status_code=201,
+             tags=["Revisión"], summary="Comentar un campo de un hallazgo")
+def comentar(hallazgo_id: int, datos: ComentarioIn, request: Request, db: Session = Depends(get_db),
+             usuario: Usuario = Depends(require_roles(*REVISION))):
+    hallazgo = _hallazgo(db, hallazgo_id)
+    if hallazgo.alcance.auditoria.estado == "aprobada":
+        raise HTTPException(status_code=409, detail="La auditoría ya fue aprobada")
+    comentario = Comentario(hallazgo_id=hallazgo.id, autor_id=usuario.id, **datos.model_dump())
+    db.add(comentario)
+    db.flush()
+    registrar(db, request, usuario.email, "comentar", "hallazgo", hallazgo.id, datos.campo)
+    db.commit()
+    db.refresh(comentario)
+    return comentario
+
+
+@router.patch("/comentarios/{comentario_id}/resolver", response_model=ComentarioOut, tags=["Revisión"],
+              summary="Marcar un comentario como resuelto")
+def resolver(comentario_id: int, request: Request, db: Session = Depends(get_db),
+             usuario: Usuario = Depends(require_roles(*REVISION))):
+    comentario = db.get(Comentario, comentario_id)
+    if comentario is None:
+        raise HTTPException(status_code=404, detail="Comentario no encontrado")
+    comentario.resuelto = True
+    registrar(db, request, usuario.email, "resolver_comentario", "comentario", comentario.id)
+    db.commit()
+    db.refresh(comentario)
+    return comentario
+
+
+# ---------- flujo de aprobación ----------
+@router.post("/{auditoria_id}/enviar-revision", response_model=AuditoriaOut, tags=["Flujo de aprobación"],
+             summary="Enviar a revisión del auditor senior")
+def enviar_revision(auditoria_id: int, request: Request, db: Session = Depends(get_db),
+                    usuario: Usuario = Depends(require_roles(*EDICION))):
+    auditoria = _auditoria(db, auditoria_id)
+    _editable(auditoria)
+    if not any(a.hallazgos for a in auditoria.alcances):
+        raise HTTPException(status_code=422, detail="La auditoría no tiene hallazgos registrados")
+    auditoria.estado = "en_revision"
+    registrar(db, request, usuario.email, "enviar_revision", "auditoria", auditoria.id)
+    db.commit()
+    return _detalle(auditoria)
+
+
+@router.post("/{auditoria_id}/devolver", response_model=AuditoriaOut, tags=["Flujo de aprobación"],
+             summary="Devolver al auditor para correcciones (nueva ronda)")
+def devolver(auditoria_id: int, request: Request, db: Session = Depends(get_db),
+             usuario: Usuario = Depends(require_roles(*REVISION))):
+    auditoria = _auditoria(db, auditoria_id)
+    if auditoria.estado != "en_revision":
+        raise HTTPException(status_code=409, detail="Solo se puede devolver una auditoría en revisión")
+    auditoria.estado = "borrador"
+    registrar(db, request, usuario.email, "devolver", "auditoria", auditoria.id)
+    db.commit()
+    return _detalle(auditoria)
+
+
+@router.post("/{auditoria_id}/aprobar", response_model=AuditoriaOut, tags=["Flujo de aprobación"],
+             summary="Aprobación final (solo auditor general)")
+def aprobar(auditoria_id: int, request: Request, db: Session = Depends(get_db),
+            usuario: Usuario = Depends(require_roles("auditor_general"))):
+    auditoria = _auditoria(db, auditoria_id)
+    if auditoria.estado != "en_revision":
+        raise HTTPException(status_code=409, detail="Solo se puede aprobar una auditoría en revisión")
+    abiertos = _detalle(auditoria).comentarios_abiertos
+    if abiertos:
+        raise HTTPException(status_code=409, detail=f"Hay {abiertos} comentarios de revisión sin resolver")
+    auditoria.estado = "aprobada"
+    registrar(db, request, usuario.email, "aprobar", "auditoria", auditoria.id)
+    db.commit()
+    return _detalle(auditoria)
+
+
+# ---------- documentos ----------
+@router.get("/{auditoria_id}/informe.docx", tags=["Documentos"], summary="Generar el informe final en Word",
+            response_class=Response,
+            responses={200: {"content": {"application/vnd.openxmlformats-officedocument.wordprocessingml.document": {}}}})
+def informe(auditoria_id: int, request: Request, db: Session = Depends(get_db),
+            usuario: Usuario = Depends(require_roles(*LECTURA))):
+    auditoria = _auditoria(db, auditoria_id)
+    contenido = generar_informe(auditoria)
+    registrar(db, request, usuario.email, "descargar_informe", "auditoria", auditoria.id)
+    db.commit()
+    nombre = f"Informe_{auditoria.codigo}.docx".replace(" ", "_")
+    return Response(
+        content=contenido,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f'attachment; filename="{nombre}"'},
+    )
