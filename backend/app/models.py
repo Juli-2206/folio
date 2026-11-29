@@ -6,7 +6,7 @@ Cada usuario tiene un Rol (con sus permisos) y uno o varios Perfiles.
 """
 from datetime import date, datetime, timezone
 
-from sqlalchemy import JSON, Boolean, Column, Date, DateTime, ForeignKey, Integer, String, Table, Text
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -14,14 +14,6 @@ from .database import Base
 
 def ahora() -> datetime:
     return datetime.now(timezone.utc)
-
-
-usuario_perfil = Table(
-    "usuario_perfil",
-    Base.metadata,
-    Column("usuario_id", ForeignKey("usuarios.id", ondelete="CASCADE"), primary_key=True),
-    Column("perfil_id", ForeignKey("perfiles.id"), primary_key=True),
-)
 
 
 class Perfil(Base):
@@ -63,7 +55,16 @@ class Usuario(Base):
     ultimo_acceso: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     rol: Mapped[Rol] = relationship(back_populates="usuarios", lazy="joined")
-    perfiles: Mapped[list[Perfil]] = relationship(secondary=usuario_perfil, lazy="selectin", order_by=Perfil.nombre)
+    # Perfiles asignados con su nivel por defecto (editar | ver)
+    asignaciones: Mapped[list["UsuarioPerfil"]] = relationship(
+        back_populates="usuario", cascade="all, delete-orphan", lazy="selectin")
+    # Excepciones por auditoría (editar | ver | ninguno)
+    accesos: Mapped[list["AccesoAuditoria"]] = relationship(
+        back_populates="usuario", cascade="all, delete-orphan", lazy="selectin")
+
+    @property
+    def perfiles(self) -> list[Perfil]:
+        return sorted((a.perfil for a in self.asignaciones), key=lambda p: p.nombre)
 
     def tiene(self, permiso: str) -> bool:
         return permiso in (self.rol.permisos or [])
@@ -71,6 +72,38 @@ class Usuario(Base):
     @property
     def ve_todos_los_perfiles(self) -> bool:
         return self.tiene("perfiles.todos")
+
+
+class UsuarioPerfil(Base):
+    """Perfil asignado a un usuario, con el nivel por defecto para sus auditorías."""
+
+    __tablename__ = "usuario_perfil"
+
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id", ondelete="CASCADE"), primary_key=True)
+    perfil_id: Mapped[int] = mapped_column(ForeignKey("perfiles.id"), primary_key=True)
+    nivel: Mapped[str] = mapped_column(String(10), default="editar")  # editar | ver
+
+    usuario: Mapped["Usuario"] = relationship(back_populates="asignaciones")
+    perfil: Mapped[Perfil] = relationship(lazy="joined")
+
+
+class AccesoAuditoria(Base):
+    """Excepción al nivel del perfil para una auditoría concreta."""
+
+    __tablename__ = "acceso_auditoria"
+    __table_args__ = (UniqueConstraint("usuario_id", "auditoria_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id", ondelete="CASCADE"))
+    auditoria_id: Mapped[int] = mapped_column(ForeignKey("auditorias.id", ondelete="CASCADE"))
+    nivel: Mapped[str] = mapped_column(String(10))  # editar | ver | ninguno
+
+    usuario: Mapped["Usuario"] = relationship(back_populates="accesos")
+    auditoria: Mapped["Auditoria"] = relationship(lazy="joined")
+
+    @property
+    def perfil_id(self) -> int:
+        return self.auditoria.perfil_id
 
 
 class Auditoria(Base):

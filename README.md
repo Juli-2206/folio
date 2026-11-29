@@ -86,9 +86,9 @@ Contraseña de todos: `Folio2026*Demo` (puede cambiarla con `DEMO_PASSWORD` en `
 
 | Usuario | Rol | Perfiles | Qué ve |
 | --- | --- | --- | --- |
-| `junior@folio.demo` | Auditor Junior | TI & SI | Solo la auditoría de TI & SI; registra y envía a revisión |
-| `procesos@folio.demo` | Auditor Junior | Procesos | Solo la auditoría de Procesos |
-| `senior@folio.demo` | Auditor Senior | TI & SI, Procesos | Registra, comenta y devuelve en sus dos perfiles |
+| `junior@folio.demo` | Auditor Junior | TI & SI (editar) | Las dos auditorías de TI & SI; AI_TI_2_2027 en solo ver (excepción) |
+| `procesos@folio.demo` | Auditor Junior | Procesos (editar) | Solo la auditoría de Procesos |
+| `senior@folio.demo` | Auditor Senior | TI & SI (editar), Procesos (solo ver) | Registra, comenta y devuelve en TI & SI; solo consulta Procesos |
 | `centros@folio.demo` | Auditor Senior | Centros Operativos | Ninguna auditoría todavía |
 | `general@folio.demo` | Auditor General | Todos | Todas las auditorías; aprueba y administra la aplicación |
 
@@ -98,6 +98,7 @@ Tras 3 intentos fallidos de contraseña la cuenta se bloquea; se desbloquea desd
 
 - **Perfiles** (Procesos, Centros Operativos, TI & SI): CRUD en *Administración → Perfiles*. Cada auditoría pertenece a un perfil y cada usuario tiene uno o varios perfiles. Un usuario solo consulta y edita las auditorías de sus perfiles; la API responde 404 si intenta abrir una de otro perfil.
 - **Roles**: CRUD en *Administración → Roles y permisos*. Cada rol es una lista de permisos tomados de un catálogo fijo (`backend/app/permisos.py`), así que se pueden crear roles nuevos sin cambiar código. El permiso *Ver y aprobar auditorías de todos los perfiles* es el que tiene el Auditor General.
+- **Acceso por perfil y por auditoría**: al asignar un perfil se elige su nivel por defecto (*Editar* o *Solo ver*), que aplica también a las auditorías que se creen después. Debajo aparecen las auditorías del perfil y cada una puede cambiarse a *Editar*, *Solo ver* o *Sin acceso*. Con *Solo ver* el usuario consulta y descarga el informe, pero no registra, comenta ni cambia el estado; *Sin acceso* oculta la auditoría.
 - **Usuarios**: datos del auditor (nombre, cargo, teléfono), acceso (correo y contraseña temporal), rol, perfiles y estado. El usuario nuevo debe cambiar la contraseña temporal en su primer ingreso, y cualquiera puede cambiar la suya en *Mi cuenta*. Se puede exportar la lista de usuarios, roles y permisos a CSV.
 - **Protecciones**: no se puede eliminar un rol o un perfil en uso, ni hacer un cambio que deje la aplicación sin nadie que administre usuarios y roles. Todos los cambios quedan en la bitácora.
 - **Política de contraseñas**: mínimo 10 caracteres con mayúscula, minúscula, número y símbolo.

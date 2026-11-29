@@ -53,6 +53,7 @@ export const perfilesActivos = () => api.get("/api/admin/perfiles/activos").then
 export const admin = {
   perfiles: {
     listar: () => api.get("/api/admin/perfiles").then((r) => r.data),
+    auditorias: (id) => api.get(`/api/admin/perfiles/${id}/auditorias`).then((r) => r.data),
     crear: (d) => api.post("/api/admin/perfiles", d).then((r) => r.data),
     editar: (id, d) => api.put(`/api/admin/perfiles/${id}`, d).then((r) => r.data),
     eliminar: (id) => api.delete(`/api/admin/perfiles/${id}`),

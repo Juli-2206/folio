@@ -13,14 +13,14 @@ const ETIQUETAS = {
   planes: "Planes de acción",
 };
 
-export default function HallazgoCard({ hallazgo, numero, estadoAuditoria, alCambiar }) {
+export default function HallazgoCard({ hallazgo, numero, estadoAuditoria, soloLectura, alCambiar }) {
   const { puede } = useAuth();
   const [campo, setCampo] = useState("descripcion");
   const [texto, setTexto] = useState("");
   const [error, setError] = useState("");
 
   const abiertos = hallazgo.comentarios.filter((c) => !c.resuelto);
-  const puedeComentar = puede("revision.comentar") && estadoAuditoria !== "aprobada";
+  const puedeComentar = puede("revision.comentar") && estadoAuditoria !== "aprobada" && !soloLectura;
 
   async function enviarComentario(e) {
     e.preventDefault();
@@ -79,7 +79,7 @@ export default function HallazgoCard({ hallazgo, numero, estadoAuditoria, alCamb
                 — {c.autor.nombre}
                 {c.resuelto ? " · resuelto" : ""}
               </small>
-              {!c.resuelto && puede("revision.resolver") && (
+              {!c.resuelto && puede("revision.resolver") && !soloLectura && (
                 <button className="enlace" onClick={() => resolver(c.id)}>
                   Marcar resuelto
                 </button>

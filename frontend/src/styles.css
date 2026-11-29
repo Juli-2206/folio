@@ -115,3 +115,12 @@ label.check input { width: auto; }
 .barra a.cuenta { color: #fff; text-decoration: none; }
 .barra a.cuenta:hover { text-decoration: underline; }
 .formulario h4 { margin: 14px 0 6px; font-size: .9rem; }
+.badge-lectura { background: #eceff3; color: var(--sutil); }
+.perfiles-acceso { display: flex; flex-direction: column; gap: 8px; }
+.perfil-acceso { border: 1px solid var(--borde); border-radius: 8px; padding: 8px 12px; }
+.perfil-acceso.activo { border-color: var(--acento); background: #fafcff; }
+.perfil-acceso .fila { align-items: center; }
+.perfil-acceso label.check { margin: 0; }
+.tabla.compacta { margin-top: 8px; font-size: .88rem; }
+.tabla.compacta td { padding: 6px 10px; }
+.tabla.compacta select { padding: 4px 6px; }

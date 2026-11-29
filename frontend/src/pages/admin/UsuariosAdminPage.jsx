@@ -10,10 +10,45 @@ const VACIO = {
   telefono: "",
   email: "",
   rol_id: "",
-  perfil_ids: [],
+  perfiles: {}, // { perfil_id: "editar" | "ver" }
+  accesos: {}, // { auditoria_id: { nivel, perfil_id } } excepciones por auditoría
   activo: true,
   password_inicial: "",
 };
+
+const NIVELES = { editar: "Editar", ver: "Solo ver", ninguno: "Sin acceso" };
+
+// Auditorías de un perfil, cada una con su nivel de acceso para el usuario
+function AuditoriasDelPerfil({ perfil, nivelPerfil, accesos, alCambiar }) {
+  const { datos: auditorias, cargando } = useApi(() => admin.perfiles.auditorias(perfil.id), [perfil.id]);
+  if (cargando) return <p className="sutil">Cargando auditorías…</p>;
+  if (!auditorias?.length) return <p className="sutil">Este perfil todavía no tiene auditorías.</p>;
+  return (
+    <table className="tabla compacta">
+      <tbody>
+        {auditorias.map((a) => {
+          const nivel = accesos[a.id]?.nivel ?? nivelPerfil;
+          return (
+            <tr key={a.id}>
+              <td>{a.codigo}</td>
+              <td>{a.nombre}</td>
+              <td className="acciones-fila">
+                <select value={nivel} onChange={(e) => alCambiar(a.id, perfil.id, e.target.value)}>
+                  {Object.entries(NIVELES).map(([valor, texto]) => (
+                    <option key={valor} value={valor}>
+                      {texto}
+                    </option>
+                  ))}
+                </select>
+                {nivel !== nivelPerfil && <span className="chip">excepción</span>}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
 
 export default function UsuariosAdminPage() {
   const { usuario: yo } = useAuth();
@@ -26,11 +61,22 @@ export default function UsuariosAdminPage() {
   const [aviso, setAviso] = useState({ tipo: "", texto: "" });
 
   const cambiar = (e) => setForm({ ...form, [e.target.name]: e.target.value });
-  const alternarPerfil = (id) =>
-    setForm({
-      ...form,
-      perfil_ids: form.perfil_ids.includes(id) ? form.perfil_ids.filter((p) => p !== id) : [...form.perfil_ids, id],
-    });
+  // Quita las excepciones de un perfil (al desasignarlo o al cambiar su nivel por defecto)
+  const sinExcepciones = (accesos, perfilId) =>
+    Object.fromEntries(Object.entries(accesos).filter(([, a]) => a.perfil_id !== perfilId));
+
+  function alternarPerfil(id) {
+    const perfiles = { ...form.perfiles };
+    if (perfiles[id]) delete perfiles[id];
+    else perfiles[id] = "editar";
+    setForm({ ...form, perfiles, accesos: sinExcepciones(form.accesos, id) });
+  }
+
+  const nivelPerfil = (id, nivel) =>
+    setForm({ ...form, perfiles: { ...form.perfiles, [id]: nivel }, accesos: sinExcepciones(form.accesos, id) });
+
+  const nivelAuditoria = (auditoriaId, perfilId, nivel) =>
+    setForm({ ...form, accesos: { ...form.accesos, [auditoriaId]: { nivel, perfil_id: perfilId } } });
 
   function editar(u) {
     setRestablecer(null);
@@ -41,7 +87,8 @@ export default function UsuariosAdminPage() {
       telefono: u.telefono,
       email: u.email,
       rol_id: u.rol.id,
-      perfil_ids: u.perfiles.map((p) => p.id),
+      perfiles: Object.fromEntries(u.asignaciones.map((a) => [a.perfil_id, a.nivel])),
+      accesos: Object.fromEntries(u.accesos.map((a) => [a.auditoria_id, { nivel: a.nivel, perfil_id: a.perfil_id }])),
       activo: u.activo,
     });
   }
@@ -61,8 +108,13 @@ export default function UsuariosAdminPage() {
 
   function guardar(e) {
     e.preventDefault();
-    const { id, password_inicial, ...datos } = form;
-    datos.rol_id = Number(datos.rol_id);
+    const { id, password_inicial, perfiles, accesos, ...resto } = form;
+    const datos = {
+      ...resto,
+      rol_id: Number(resto.rol_id),
+      perfiles: Object.entries(perfiles).map(([perfil_id, nivel]) => ({ perfil_id: Number(perfil_id), nivel })),
+      accesos: Object.entries(accesos).map(([auditoria_id, a]) => ({ auditoria_id: Number(auditoria_id), nivel: a.nivel })),
+    };
     if (id) ejecutar(admin.usuarios.editar(id, datos), "Usuario actualizado.");
     else ejecutar(admin.usuarios.crear({ ...datos, password_inicial }), "Usuario creado. Deberá cambiar su contraseña al ingresar.");
   }
@@ -149,17 +201,45 @@ export default function UsuariosAdminPage() {
             </p>
           )}
 
-          <h4>Perfiles asignados</h4>
+          <h4>Perfiles y acceso a auditorías</h4>
           {veTodos ? (
             <p className="sutil">Este rol ve todos los perfiles; no necesita perfiles asignados.</p>
           ) : (
-            <div className="fila">
-              {perfiles?.map((p) => (
-                <label key={p.id} className="check">
-                  <input type="checkbox" checked={form.perfil_ids.includes(p.id)} onChange={() => alternarPerfil(p.id)} />
-                  {p.nombre}
-                </label>
-              ))}
+            <div className="perfiles-acceso">
+              <p className="sutil">
+                El nivel del perfil aplica a todas sus auditorías, incluidas las que se creen después. Puede cambiar
+                cada auditoría por separado.
+              </p>
+              {perfiles?.map((p) => {
+                const nivel = form.perfiles[p.id];
+                return (
+                  <div key={p.id} className={`perfil-acceso ${nivel ? "activo" : ""}`}>
+                    <div className="fila">
+                      <label className="check">
+                        <input type="checkbox" checked={Boolean(nivel)} onChange={() => alternarPerfil(p.id)} />
+                        <strong>{p.nombre}</strong>
+                      </label>
+                      {nivel && (
+                        <label className="check">
+                          Nivel por defecto:
+                          <select value={nivel} onChange={(e) => nivelPerfil(p.id, e.target.value)}>
+                            <option value="editar">Editar</option>
+                            <option value="ver">Solo ver</option>
+                          </select>
+                        </label>
+                      )}
+                    </div>
+                    {nivel && (
+                      <AuditoriasDelPerfil
+                        perfil={p}
+                        nivelPerfil={nivel}
+                        accesos={form.accesos}
+                        alCambiar={nivelAuditoria}
+                      />
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
 
@@ -226,7 +306,15 @@ export default function UsuariosAdminPage() {
                   {u.rol.permisos.includes("perfiles.todos") ? (
                     <em className="sutil">Todos</em>
                   ) : (
-                    u.perfiles.map((p) => p.nombre).join(", ") || "—"
+                    <>
+                      {u.asignaciones.map((a) => `${a.perfil.nombre} (${a.nivel === "editar" ? "editar" : "solo ver"})`).join(", ") ||
+                        "—"}
+                      {u.accesos.length > 0 && (
+                        <div className="sutil">
+                          + {u.accesos.length} {u.accesos.length === 1 ? "excepción" : "excepciones"} por auditoría
+                        </div>
+                      )}
+                    </>
                   )}
                 </td>
                 <td>

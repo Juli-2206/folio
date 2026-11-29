@@ -12,6 +12,8 @@ from .permisos import CATALOGO
 
 Nivel = Literal["alto", "medio", "bajo"]
 CampoHallazgo = Literal["titulo", "antecedente", "descripcion", "causas", "efectos", "planes"]
+NivelPerfil = Literal["editar", "ver"]
+NivelAuditoria = Literal["editar", "ver", "ninguno"]
 
 
 def validar_politica(password: str) -> str:
@@ -57,6 +59,14 @@ class PerfilCorto(BaseModel):
     nombre: str
 
 
+class AuditoriaCorta(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    codigo: str
+    nombre: str
+    estado: str
+
+
 # ---------- Roles ----------
 class RolIn(BaseModel):
     nombre: str = Field(min_length=3, max_length=60)
@@ -88,13 +98,24 @@ class PermisoOut(BaseModel):
 
 
 # ---------- Usuarios ----------
+class AsignacionIn(BaseModel):
+    perfil_id: int
+    nivel: NivelPerfil = "editar"
+
+
+class AccesoIn(BaseModel):
+    auditoria_id: int
+    nivel: NivelAuditoria
+
+
 class UsuarioBase(BaseModel):
     nombre: str = Field(min_length=3, max_length=120)
     cargo: str = Field("", max_length=120)
     telefono: str = Field("", max_length=30)
     email: EmailStr
     rol_id: int
-    perfil_ids: list[int] = []
+    perfiles: list[AsignacionIn] = Field([], description="Perfiles asignados y su nivel por defecto")
+    accesos: list[AccesoIn] = Field([], description="Excepciones por auditoría (distintas al nivel del perfil)")
     activo: bool = True
 
 
@@ -111,6 +132,20 @@ class UsuarioActualizar(UsuarioBase):
     pass
 
 
+class AsignacionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    perfil_id: int
+    nivel: str
+    perfil: PerfilCorto
+
+
+class AccesoOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    auditoria_id: int
+    nivel: str
+    perfil_id: int
+
+
 class UsuarioOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
@@ -123,6 +158,8 @@ class UsuarioOut(BaseModel):
     ultimo_acceso: datetime | None
     rol: RolOut
     perfiles: list[PerfilCorto]
+    asignaciones: list[AsignacionOut]
+    accesos: list[AccesoOut]
 
 
 class CambioPassword(BaseModel):
@@ -242,6 +279,7 @@ class AuditoriaResumen(BaseModel):
     periodo_desde: date
     periodo_hasta: date
     perfil: PerfilCorto
+    acceso: str = "ver"  # nivel del usuario que consulta: editar | ver
 
 
 class AuditoriaOut(AuditoriaResumen):

@@ -62,9 +62,9 @@ def test_aislamiento_por_perfil(client):
     def codigos(h):
         return {a["codigo"] for a in client.get("/api/auditorias", headers=h).json()}
 
-    assert codigos(junior) == {"AI_TI_1_2027"}
+    assert codigos(junior) == {"AI_TI_1_2027", "AI_TI_2_2027"}
     assert codigos(procesos) == {"AI_PRO_1_2027"}
-    assert codigos(general) == {"AI_TI_1_2027", "AI_PRO_1_2027"}
+    assert codigos(general) == {"AI_TI_1_2027", "AI_TI_2_2027", "AI_PRO_1_2027"}
 
     id_procesos = next(a["id"] for a in client.get("/api/auditorias", headers=procesos).json())
     assert client.get(f"/api/auditorias/{id_procesos}", headers=junior).status_code == 404
@@ -127,7 +127,8 @@ def test_administracion_de_usuarios_roles_y_perfiles(client):
 
     # Contraseña débil rechazada; usuario creado debe cambiar su contraseña
     datos = {"nombre": "Camila Consulta", "cargo": "Analista", "email": "camila@folio.demo",
-             "rol_id": rol["id"], "perfil_ids": [nuevo_perfil["id"]], "password_inicial": "corta"}
+             "rol_id": rol["id"], "perfiles": [{"perfil_id": nuevo_perfil["id"], "nivel": "ver"}],
+             "password_inicial": "corta"}
     assert client.post("/api/admin/usuarios", headers=gen, json=datos).status_code == 422
     datos["password_inicial"] = "Temporal2026#"
     usuario = client.post("/api/admin/usuarios", headers=gen, json=datos).json()
@@ -153,6 +154,55 @@ def test_administracion_de_usuarios_roles_y_perfiles(client):
     # Exportación de usuarios, roles y permisos
     r = client.get("/api/admin/usuarios/exportar", headers=gen)
     assert r.status_code == 200 and "camila@folio.demo" in r.text
+
+
+def test_niveles_por_perfil_y_por_auditoria(client):
+    gen = token(client, "general@folio.demo")
+    jun = token(client, "junior@folio.demo")
+    sen = token(client, "senior@folio.demo")
+
+    def por_codigo(h):
+        return {a["codigo"]: a for a in client.get("/api/auditorias", headers=h).json()}
+
+    # Excepción del seed: el junior solo ve AI_TI_2_2027
+    aud = por_codigo(jun)
+    assert aud["AI_TI_1_2027"]["acceso"] == "editar" and aud["AI_TI_2_2027"]["acceso"] == "ver"
+    ti2 = aud["AI_TI_2_2027"]["id"]
+    assert client.get(f"/api/auditorias/{ti2}", headers=jun).json()["acceso"] == "ver"
+    assert client.post(f"/api/auditorias/{ti2}/alcances", headers=jun,
+                       json={"referencia": "AP.PT.A9", "nombre": "Intento"}).status_code == 403
+    assert client.get(f"/api/auditorias/{ti2}/informe.docx", headers=jun).status_code == 200
+
+    # El senior tiene Procesos en "solo ver": consulta, pero no crea auditorías ahí
+    pro = por_codigo(sen)["AI_PRO_1_2027"]
+    assert pro["acceso"] == "ver"
+    r = client.post("/api/auditorias", headers=sen, json={
+        "codigo": "AI_PRO_X", "nombre": "No permitida", "objetivo": "Perfil en solo lectura.",
+        "periodo_desde": "2026-01-01", "periodo_hasta": "2026-02-01", "perfil_id": perfil_id(client, "Procesos")})
+    assert r.status_code == 403
+
+    # El administrador lista las auditorías del perfil y cambia el acceso del junior
+    ti = perfil_id(client, "TI & SI")
+    lista = client.get(f"/api/admin/perfiles/{ti}/auditorias", headers=gen).json()
+    ids = {a["codigo"]: a["id"] for a in lista}
+    usuarios = client.get("/api/admin/usuarios", headers=gen).json()
+    junior = next(u for u in usuarios if u["email"] == "junior@folio.demo")
+    datos = {"nombre": junior["nombre"], "cargo": junior["cargo"], "telefono": "", "email": junior["email"],
+             "rol_id": junior["rol"]["id"], "activo": True,
+             "perfiles": [{"perfil_id": ti, "nivel": "ver"}],
+             "accesos": [{"auditoria_id": ids["AI_TI_1_2027"], "nivel": "ninguno"},
+                         {"auditoria_id": ids["AI_TI_2_2027"], "nivel": "editar"}]}
+    r = client.put(f"/api/admin/usuarios/{junior['id']}", headers=gen, json=datos)
+    assert r.status_code == 200, r.text
+    assert len(r.json()["accesos"]) == 2
+
+    aud = por_codigo(jun)  # el cambio aplica de inmediato, sin volver a iniciar sesión
+    assert "AI_TI_1_2027" not in aud and aud["AI_TI_2_2027"]["acceso"] == "editar"
+    assert client.get(f"/api/auditorias/{ids['AI_TI_1_2027']}", headers=jun).status_code == 404
+
+    # Una excepción sobre una auditoría de un perfil no asignado se rechaza
+    otra = {**datos, "accesos": [{"auditoria_id": pro["id"], "nivel": "ver"}]}
+    assert client.put(f"/api/admin/usuarios/{junior['id']}", headers=gen, json=otra).status_code == 422
 
 
 def test_bitacora_solo_con_permiso(client):

@@ -15,8 +15,12 @@ export default function AuditoriasPage() {
   const { datos: auditorias, cargando, error } = useApi(() => listarAuditorias(filtro), [filtro]);
   const { datos: todos } = useApi(perfilesActivos);
 
-  // Perfiles que el usuario puede usar: todos (Auditor General) o los asignados
+  // Perfiles que el usuario puede consultar: todos (Auditor General) o los asignados
   const misPerfiles = puede("perfiles.todos") ? todos ?? [] : usuario.perfiles;
+  // Solo se crean auditorías en perfiles con nivel "editar"
+  const perfilesEdicion = puede("perfiles.todos")
+    ? misPerfiles
+    : usuario.asignaciones.filter((a) => a.nivel === "editar").map((a) => a.perfil);
 
   const [mostrarForm, setMostrarForm] = useState(false);
   const [form, setForm] = useState(VACIA);
@@ -39,7 +43,7 @@ export default function AuditoriasPage() {
     <section>
       <div className="encabezado">
         <h1>Auditorías</h1>
-        {puede("auditorias.crear") && misPerfiles.length > 0 && (
+        {puede("auditorias.crear") && perfilesEdicion.length > 0 && (
           <button onClick={() => setMostrarForm(!mostrarForm)}>{mostrarForm ? "Cancelar" : "Nueva auditoría"}</button>
         )}
       </div>
@@ -60,7 +64,7 @@ export default function AuditoriasPage() {
             Perfil
             <select name="perfil_id" value={form.perfil_id} onChange={cambiar} required>
               <option value="">Seleccione…</option>
-              {misPerfiles.map((p) => (
+              {perfilesEdicion.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.nombre}
                 </option>
@@ -99,7 +103,11 @@ export default function AuditoriasPage() {
           </select>
         </label>
         {!puede("perfiles.todos") && (
-          <p className="sutil">Sus perfiles: {usuario.perfiles.map((p) => p.nombre).join(", ") || "ninguno asignado"}</p>
+          <p className="sutil">
+            Sus perfiles:{" "}
+            {usuario.asignaciones.map((a) => `${a.perfil.nombre} (${a.nivel === "editar" ? "editar" : "solo ver"})`).join(", ") ||
+              "ninguno asignado"}
+          </p>
         )}
       </div>
 
@@ -115,6 +123,7 @@ export default function AuditoriasPage() {
               <th>Perfil</th>
               <th>Periodo</th>
               <th>Estado</th>
+              <th>Su acceso</th>
             </tr>
           </thead>
           <tbody>
@@ -131,6 +140,7 @@ export default function AuditoriasPage() {
                 <td>
                   <EstadoBadge estado={a.estado} />
                 </td>
+                <td>{a.acceso === "editar" ? "Editar" : <span className="badge badge-lectura">Solo ver</span>}</td>
               </tr>
             ))}
           </tbody>

@@ -59,7 +59,9 @@ export default function MiCuentaPage() {
             <dd>
               {usuario.rol.permisos.includes("perfiles.todos")
                 ? "Todos los perfiles"
-                : usuario.perfiles.map((p) => p.nombre).join(", ") || "Ninguno asignado"}
+                : usuario.asignaciones
+                    .map((a) => `${a.perfil.nombre} (${a.nivel === "editar" ? "editar" : "solo ver"})`)
+                    .join(", ") || "Ninguno asignado"}
             </dd>
           </dl>
         </div>

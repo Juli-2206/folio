@@ -7,10 +7,10 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Auditoria, Perfil, Rol, Usuario, usuario_perfil
+from ..models import AccesoAuditoria, Auditoria, Perfil, Rol, Usuario, UsuarioPerfil
 from ..permisos import CATALOGO, CRITICOS
 from ..schemas import (
-    PerfilAdminOut, PerfilCorto, PerfilIn, PerfilOut, PermisoOut, RestablecerPassword, RolAdminOut, RolIn,
+    AuditoriaCorta, PerfilAdminOut, PerfilCorto, PerfilIn, PerfilOut, PermisoOut, RestablecerPassword, RolAdminOut, RolIn,
     RolOut, UsuarioActualizar, UsuarioCrear, UsuarioOut,
 )
 from ..security import get_current_user, hash_password, registrar, require_permiso
@@ -35,12 +35,19 @@ def perfiles_activos(db: Session = Depends(get_db), _: Usuario = Depends(get_cur
     return db.scalars(select(Perfil).where(Perfil.activo.is_(True)).order_by(Perfil.nombre)).all()
 
 
+@router.get("/perfiles/{perfil_id}/auditorias", response_model=list[AuditoriaCorta], tags=["Perfiles"],
+            summary="Auditorías de un perfil (para asignar accesos por auditoría)")
+def auditorias_del_perfil(perfil_id: int, db: Session = Depends(get_db),
+                          _: Usuario = Depends(require_permiso("usuarios.administrar"))):
+    return db.scalars(select(Auditoria).where(Auditoria.perfil_id == perfil_id).order_by(Auditoria.codigo)).all()
+
+
 @router.get("/perfiles", response_model=list[PerfilAdminOut], tags=["Perfiles"], summary="Listar perfiles")
 def listar_perfiles(db: Session = Depends(get_db), _: Usuario = Depends(require_permiso("perfiles.administrar"))):
     salida = []
     for perfil in db.scalars(select(Perfil).order_by(Perfil.nombre)):
         item = PerfilAdminOut.model_validate(perfil)
-        item.usuarios = db.scalar(select(func.count()).select_from(usuario_perfil).where(usuario_perfil.c.perfil_id == perfil.id))
+        item.usuarios = db.scalar(select(func.count()).select_from(UsuarioPerfil).where(UsuarioPerfil.perfil_id == perfil.id))
         item.auditorias = db.scalar(select(func.count()).select_from(Auditoria).where(Auditoria.perfil_id == perfil.id))
         salida.append(item)
     return salida
@@ -80,7 +87,7 @@ def eliminar_perfil(perfil_id: int, request: Request, db: Session = Depends(get_
     perfil = db.get(Perfil, perfil_id) or _no_existe("Perfil")
     if db.scalar(select(func.count()).select_from(Auditoria).where(Auditoria.perfil_id == perfil_id)):
         raise HTTPException(status_code=409, detail="El perfil tiene auditorías; desactívelo en lugar de eliminarlo")
-    if db.scalar(select(func.count()).select_from(usuario_perfil).where(usuario_perfil.c.perfil_id == perfil_id)):
+    if db.scalar(select(func.count()).select_from(UsuarioPerfil).where(UsuarioPerfil.perfil_id == perfil_id)):
         raise HTTPException(status_code=409, detail="El perfil tiene usuarios asignados")
     registrar(db, request, usuario.email, "eliminar", "perfil", perfil.id, perfil.nombre)
     db.delete(perfil)
@@ -154,16 +161,51 @@ def eliminar_rol(rol_id: int, request: Request, db: Session = Depends(get_db),
 def _aplicar(db: Session, usuario: Usuario, datos: UsuarioCrear | UsuarioActualizar) -> None:
     if db.get(Rol, datos.rol_id) is None:
         raise HTTPException(status_code=422, detail="El rol indicado no existe")
-    perfiles = db.scalars(select(Perfil).where(Perfil.id.in_(datos.perfil_ids))).all() if datos.perfil_ids else []
-    if len(perfiles) != len(set(datos.perfil_ids)):
+
+    # Perfiles con su nivel por defecto
+    ids_perfil = [a.perfil_id for a in datos.perfiles]
+    if len(ids_perfil) != len(set(ids_perfil)):
+        raise HTTPException(status_code=422, detail="Un perfil aparece repetido")
+    existentes = set(db.scalars(select(Perfil.id).where(Perfil.id.in_(ids_perfil)))) if ids_perfil else set()
+    if existentes != set(ids_perfil):
         raise HTTPException(status_code=422, detail="Alguno de los perfiles indicados no existe")
+
+    # Excepciones por auditoría: solo para auditorías de los perfiles asignados
+    ids_auditoria = [a.auditoria_id for a in datos.accesos]
+    if len(ids_auditoria) != len(set(ids_auditoria)):
+        raise HTTPException(status_code=422, detail="Una auditoría aparece repetida")
+    auditorias = {a.id: a for a in db.scalars(select(Auditoria).where(Auditoria.id.in_(ids_auditoria)))} if ids_auditoria else {}
+    for acceso in datos.accesos:
+        auditoria = auditorias.get(acceso.auditoria_id)
+        if auditoria is None or auditoria.perfil_id not in existentes:
+            raise HTTPException(status_code=422,
+                                detail=f"La auditoría {acceso.auditoria_id} no pertenece a los perfiles asignados")
+
     usuario.nombre, usuario.cargo, usuario.telefono = datos.nombre, datos.cargo, datos.telefono
     usuario.email = datos.email.lower()
     usuario.rol_id = datos.rol_id
-    usuario.perfiles = list(perfiles)
+    # Se borran primero las asignaciones anteriores para no chocar con las claves únicas
+    usuario.asignaciones.clear()
+    usuario.accesos.clear()
+    if usuario.id is not None:
+        db.flush()
+    usuario.asignaciones = [UsuarioPerfil(perfil_id=a.perfil_id, nivel=a.nivel) for a in datos.perfiles]
+    niveles_perfil = {a.perfil_id: a.nivel for a in datos.perfiles}
+    # Solo se guardan las excepciones que difieren del nivel del perfil
+    usuario.accesos = [
+        AccesoAuditoria(auditoria_id=a.auditoria_id, nivel=a.nivel)
+        for a in datos.accesos
+        if a.nivel != niveles_perfil[auditorias[a.auditoria_id].perfil_id]
+    ]
     if datos.activo and not usuario.activo:
         usuario.intentos_fallidos = 0  # reactivar = desbloquear
     usuario.activo = datos.activo
+
+
+def _resumen_accesos(datos: UsuarioCrear | UsuarioActualizar) -> str:
+    perfiles = ", ".join(f"{a.perfil_id}:{a.nivel}" for a in datos.perfiles)
+    accesos = ", ".join(f"{a.auditoria_id}:{a.nivel}" for a in datos.accesos)
+    return f"perfiles=[{perfiles}] auditorias=[{accesos}]"
 
 
 @router.get("/usuarios", response_model=list[UsuarioOut], tags=["Usuarios"], summary="Listar usuarios")
@@ -177,9 +219,13 @@ def exportar(request: Request, db: Session = Depends(get_db),
              usuario: Usuario = Depends(require_permiso("usuarios.administrar"))):
     salida = io.StringIO()
     escritor = csv.writer(salida, delimiter=";")
-    escritor.writerow(["Nombre", "Cargo", "Correo", "Rol", "Perfiles", "Activo", "Permisos del rol"])
+    escritor.writerow(["Nombre", "Cargo", "Correo", "Rol", "Perfiles (nivel)", "Excepciones por auditoría",
+                       "Activo", "Permisos del rol"])
     for u in db.scalars(select(Usuario).order_by(Usuario.nombre)):
-        escritor.writerow([u.nombre, u.cargo, u.email, u.rol.nombre, ", ".join(p.nombre for p in u.perfiles),
+        perfiles = ", ".join(f"{a.perfil.nombre} ({a.nivel})" for a in u.asignaciones)
+        excepciones = ", ".join(
+            f"{(db.get(Auditoria, x.auditoria_id) or Auditoria(codigo='?')).codigo} ({x.nivel})" for x in u.accesos)
+        escritor.writerow([u.nombre, u.cargo, u.email, u.rol.nombre, perfiles, excepciones,
                            "Sí" if u.activo else "No", ", ".join(u.rol.permisos or [])])
     registrar(db, request, usuario.email, "exportar", "usuario")
     db.commit()
@@ -197,7 +243,7 @@ def crear_usuario(datos: UsuarioCrear, request: Request, db: Session = Depends(g
     db.add(usuario)
     db.flush()
     registrar(db, request, admin.email, "crear", "usuario", usuario.id,
-              f"{usuario.email} rol={usuario.rol_id} perfiles={datos.perfil_ids}")
+              f"{usuario.email} rol={usuario.rol_id} {_resumen_accesos(datos)}")
     db.commit()
     db.refresh(usuario)
     return usuario
@@ -210,13 +256,14 @@ def editar_usuario(usuario_id: int, datos: UsuarioActualizar, request: Request, 
     usuario = db.get(Usuario, usuario_id) or _no_existe("Usuario")
     if db.scalar(select(Usuario).where(Usuario.email == datos.email.lower(), Usuario.id != usuario_id)):
         raise HTTPException(status_code=409, detail="Ya existe un usuario con ese correo")
-    antes = f"rol={usuario.rol_id} perfiles={[p.id for p in usuario.perfiles]} activo={usuario.activo}"
+    antes = (f"rol={usuario.rol_id} perfiles={[(a.perfil_id, a.nivel) for a in usuario.asignaciones]} "
+             f"excepciones={[(x.auditoria_id, x.nivel) for x in usuario.accesos]} activo={usuario.activo}")
     _aplicar(db, usuario, datos)
     db.flush()
     if not _quedan_administradores(db):
         db.rollback()
         raise HTTPException(status_code=409, detail="Con este cambio nadie podría administrar usuarios y roles")
-    despues = f"rol={usuario.rol_id} perfiles={datos.perfil_ids} activo={usuario.activo}"
+    despues = f"rol={usuario.rol_id} {_resumen_accesos(datos)} activo={usuario.activo}"
     registrar(db, request, admin.email, "editar", "usuario", usuario.id, f"{antes} -> {despues}")
     db.commit()
     db.refresh(usuario)

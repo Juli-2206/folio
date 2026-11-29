@@ -20,7 +20,8 @@ export default function AuditoriaDetallePage() {
   if (cargando && !auditoria) return <p>Cargando…</p>;
   if (error) return <p className="error">{error}</p>;
 
-  const editable = auditoria.estado === "borrador" && puede("auditorias.editar");
+  const lectura = auditoria.acceso !== "editar"; // acceso "solo ver" a esta auditoría
+  const editable = auditoria.estado === "borrador" && puede("auditorias.editar") && !lectura;
   let contador = 0;
 
   async function ejecutar(promesa) {
@@ -58,17 +59,18 @@ export default function AuditoriaDetallePage() {
               Descargar informe (.docx)
             </button>
           )}
-          {auditoria.estado === "borrador" && puede("auditorias.enviar_revision") && <button onClick={() => ejecutar(cambiarEstado(auditoria.id, "enviar-revision"))}>Enviar a revisión</button>}
-          {auditoria.estado === "en_revision" && puede("revision.devolver") && (
+          {auditoria.estado === "borrador" && puede("auditorias.enviar_revision") && !lectura && <button onClick={() => ejecutar(cambiarEstado(auditoria.id, "enviar-revision"))}>Enviar a revisión</button>}
+          {auditoria.estado === "en_revision" && puede("revision.devolver") && !lectura && (
             <button className="secundario" onClick={() => ejecutar(cambiarEstado(auditoria.id, "devolver"))}>
               Devolver para corrección
             </button>
           )}
-          {auditoria.estado === "en_revision" && puede("auditorias.aprobar") && (
+          {auditoria.estado === "en_revision" && puede("auditorias.aprobar") && !lectura && (
             <button onClick={() => ejecutar(cambiarEstado(auditoria.id, "aprobar"))}>Aprobar</button>
           )}
         </div>
       </div>
+      {lectura && <p className="aviso">Tiene acceso de solo lectura a esta auditoría.</p>}
       {aviso && <p className="error">{aviso}</p>}
 
       <div className="resumen">
@@ -111,6 +113,7 @@ export default function AuditoriaDetallePage() {
                 hallazgo={h}
                 numero={`2.${contador}`}
                 estadoAuditoria={auditoria.estado}
+                soloLectura={lectura}
                 alCambiar={recargar}
               />
             );

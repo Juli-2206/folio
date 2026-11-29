@@ -1,7 +1,7 @@
 """Carga datos de demostración FICTICIOS (ningún dato real de auditoría).
 
 Uso:  python -m app.seed
-Crea los perfiles y roles iniciales, cinco usuarios de prueba y dos auditorías.
+Crea los perfiles y roles iniciales, cinco usuarios de prueba y tres auditorías.
 """
 import os
 from datetime import date
@@ -9,17 +9,17 @@ from datetime import date
 from sqlalchemy import select
 
 from .database import Base, SessionLocal, engine
-from .models import Alcance, Auditoria, Hallazgo, Perfil, PlanAccion, Rol, Usuario
+from .models import AccesoAuditoria, Alcance, Auditoria, Hallazgo, Perfil, PlanAccion, Rol, Usuario, UsuarioPerfil
 from .permisos import PERFILES_INICIALES, ROLES_INICIALES
 from .security import hash_password
 
-# correo, nombre, cargo, rol, perfiles
+# correo, nombre, cargo, rol, {perfil: nivel por defecto}
 USUARIOS = [
-    ("junior@folio.demo", "Julián Junior", "Auditor junior", "Auditor Junior", ["TI & SI"]),
-    ("senior@folio.demo", "Sara Senior", "Auditora senior", "Auditor Senior", ["TI & SI", "Procesos"]),
-    ("procesos@folio.demo", "Pedro Procesos", "Auditor junior", "Auditor Junior", ["Procesos"]),
-    ("centros@folio.demo", "Carla Centros", "Auditora senior", "Auditor Senior", ["Centros Operativos"]),
-    ("general@folio.demo", "Gloria General", "Auditora general", "Auditor General", []),
+    ("junior@folio.demo", "Julián Junior", "Auditor junior", "Auditor Junior", {"TI & SI": "editar"}),
+    ("senior@folio.demo", "Sara Senior", "Auditora senior", "Auditor Senior", {"TI & SI": "editar", "Procesos": "ver"}),
+    ("procesos@folio.demo", "Pedro Procesos", "Auditor junior", "Auditor Junior", {"Procesos": "editar"}),
+    ("centros@folio.demo", "Carla Centros", "Auditora senior", "Auditor Senior", {"Centros Operativos": "editar"}),
+    ("general@folio.demo", "Gloria General", "Auditora general", "Auditor General", {}),
 ]
 
 
@@ -39,7 +39,7 @@ def main() -> None:
         usuarios = {}
         for email, nombre, cargo, rol, sus_perfiles in USUARIOS:
             u = Usuario(email=email, nombre=nombre, cargo=cargo, rol=roles[rol],
-                        perfiles=[perfiles[p] for p in sus_perfiles],
+                        asignaciones=[UsuarioPerfil(perfil=perfiles[p], nivel=n) for p, n in sus_perfiles.items()],
                         password_hash=hash_password(clave), debe_cambiar_password=False)
             usuarios[email] = u
         db.add_all(usuarios.values())
@@ -77,7 +77,17 @@ def main() -> None:
             perfil=perfiles["Procesos"], creado_por=usuarios["procesos@folio.demo"].id,
         )
         procesos.alcances = [Alcance(referencia="AP.PT.A1", nombre="Aprobación de órdenes de compra")]
-        db.add_all([ti, procesos])
+        # Auditoría 3: perfil TI & SI, con excepción de "solo ver" para el auditor junior
+        seguridad = Auditoria(
+            codigo="AI_TI_2_2027", nombre="Auditoría de seguridad de la información (ejemplo ficticio)",
+            objetivo="Evaluar la gestión de accesos y de vulnerabilidades.",
+            periodo_desde=date(2026, 3, 1), periodo_hasta=date(2026, 8, 31),
+            perfil=perfiles["TI & SI"], creado_por=usuarios["senior@folio.demo"].id,
+        )
+        seguridad.alcances = [Alcance(referencia="AP.PT.A1", nombre="Gestión de accesos")]
+        db.add_all([ti, procesos, seguridad])
+        db.flush()
+        usuarios["junior@folio.demo"].accesos = [AccesoAuditoria(auditoria_id=seguridad.id, nivel="ver")]
         db.commit()
         print(f"Datos de demostración cargados. Contraseña de los usuarios demo: {clave}")
 

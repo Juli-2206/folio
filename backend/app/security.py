@@ -69,14 +69,34 @@ def perfiles_permitidos(usuario: Usuario) -> set[int] | None:
     """None = todos los perfiles (Auditor General); si no, los ids asignados."""
     if usuario.ve_todos_los_perfiles:
         return None
-    return {p.id for p in usuario.perfiles}
+    return {a.perfil_id for a in usuario.asignaciones}
 
 
-def verificar_acceso(usuario: Usuario, auditoria: Auditoria) -> None:
-    permitidos = perfiles_permitidos(usuario)
-    if permitidos is not None and auditoria.perfil_id not in permitidos:
-        # 404 y no 403: no se revela que la auditoría existe en otro perfil
+def nivel_acceso(usuario: Usuario, auditoria: Auditoria) -> str | None:
+    """Nivel efectivo del usuario sobre una auditoría: 'editar', 'ver' o None (sin acceso).
+
+    1. Quien ve todos los perfiles (Auditor General) tiene acceso completo; su rol limita qué puede hacer.
+    2. Si hay una excepción para esa auditoría, manda la excepción.
+    3. Si no, manda el nivel por defecto del perfil asignado.
+    """
+    if usuario.ve_todos_los_perfiles:
+        return "editar"
+    asignacion = next((a for a in usuario.asignaciones if a.perfil_id == auditoria.perfil_id), None)
+    if asignacion is None:
+        return None
+    excepcion = next((x for x in usuario.accesos if x.auditoria_id == auditoria.id), None)
+    nivel = excepcion.nivel if excepcion else asignacion.nivel
+    return None if nivel == "ninguno" else nivel
+
+
+def verificar_acceso(usuario: Usuario, auditoria: Auditoria, editar: bool = False) -> str:
+    nivel = nivel_acceso(usuario, auditoria)
+    if nivel is None:
+        # 404 y no 403: no se revela que la auditoría existe
         raise HTTPException(status_code=404, detail="Auditoría no encontrada")
+    if editar and nivel != "editar":
+        raise HTTPException(status_code=403, detail="Tiene acceso de solo lectura a esta auditoría")
+    return nivel
 
 
 def registrar(db: Session, request: Request | None, email: str, accion: str,
