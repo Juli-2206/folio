@@ -51,6 +51,7 @@ class Usuario(Base):
     activo: Mapped[bool] = mapped_column(Boolean, default=True)
     intentos_fallidos: Mapped[int] = mapped_column(Integer, default=0)
     debe_cambiar_password: Mapped[bool] = mapped_column(Boolean, default=True)
+    foto: Mapped[str | None] = mapped_column(String(80), nullable=True)  # archivo en FOTOS_DIR
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora)
     ultimo_acceso: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -72,6 +73,10 @@ class Usuario(Base):
     @property
     def ve_todos_los_perfiles(self) -> bool:
         return self.tiene("perfiles.todos")
+
+    @property
+    def tiene_foto(self) -> bool:
+        return bool(self.foto)
 
 
 class UsuarioPerfil(Base):
@@ -124,6 +129,12 @@ class Auditoria(Base):
     perfil: Mapped[Perfil] = relationship(lazy="joined")
     alcances: Mapped[list["Alcance"]] = relationship(
         back_populates="auditoria", cascade="all, delete-orphan", order_by="Alcance.referencia"
+    )
+    fases: Mapped[list["FaseAuditoria"]] = relationship(
+        back_populates="auditoria", cascade="all, delete-orphan", order_by="FaseAuditoria.orden"
+    )
+    equipo: Mapped[list["MiembroEquipo"]] = relationship(
+        back_populates="auditoria", cascade="all, delete-orphan", order_by="MiembroEquipo.id"
     )
 
 
@@ -205,3 +216,69 @@ class Bitacora(Base):
     entidad_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     detalle: Mapped[str] = mapped_column(Text, default="")
     ip: Mapped[str] = mapped_column(String(64), default="")
+
+
+FASES = {  # tipo: (orden, nombre)
+    "planeacion": (1, "Planeación"),
+    "ejecucion": (2, "Ejecución"),
+    "reporte": (3, "Reporte"),
+    "seguimiento": (4, "Seguimiento"),
+}
+
+FUNCIONES = {"lider": "Líder de la auditoría", "ejecuta": "Ejecuta las pruebas",
+             "aprueba": "Aprueba el informe", "apoyo": "Apoyo"}
+
+
+class FaseAuditoria(Base):
+    """Fase del cronograma. Seguimiento no tiene fechas propias (dependen de los planes de acción)."""
+
+    __tablename__ = "fases_auditoria"
+    __table_args__ = (UniqueConstraint("auditoria_id", "tipo"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    auditoria_id: Mapped[int] = mapped_column(ForeignKey("auditorias.id", ondelete="CASCADE"))
+    tipo: Mapped[str] = mapped_column(String(20))
+    orden: Mapped[int] = mapped_column(Integer)
+    inicio: Mapped[date | None] = mapped_column(Date, nullable=True)
+    fin: Mapped[date | None] = mapped_column(Date, nullable=True)
+    fin_original: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+    auditoria: Mapped[Auditoria] = relationship(back_populates="fases")
+    ampliaciones: Mapped[list["AmpliacionFase"]] = relationship(
+        back_populates="fase", cascade="all, delete-orphan", order_by="AmpliacionFase.id", lazy="selectin"
+    )
+
+    @property
+    def nombre(self) -> str:
+        return FASES[self.tipo][1]
+
+
+class AmpliacionFase(Base):
+    """Registro de cada ampliación: quién, cuándo, cuánto y por qué."""
+
+    __tablename__ = "ampliaciones_fase"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    fase_id: Mapped[int] = mapped_column(ForeignKey("fases_auditoria.id", ondelete="CASCADE"))
+    fin_anterior: Mapped[date] = mapped_column(Date)
+    fin_nuevo: Mapped[date] = mapped_column(Date)
+    dias_habiles: Mapped[int] = mapped_column(Integer)
+    motivo: Mapped[str] = mapped_column(Text)
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+    fecha: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora)
+
+    fase: Mapped[FaseAuditoria] = relationship(back_populates="ampliaciones")
+    usuario: Mapped[Usuario] = relationship(lazy="joined")
+
+
+class MiembroEquipo(Base):
+    __tablename__ = "equipo_auditoria"
+    __table_args__ = (UniqueConstraint("auditoria_id", "usuario_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    auditoria_id: Mapped[int] = mapped_column(ForeignKey("auditorias.id", ondelete="CASCADE"))
+    usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
+    funcion: Mapped[str] = mapped_column(String(20), default="ejecuta")
+
+    auditoria: Mapped[Auditoria] = relationship(back_populates="equipo")
+    usuario: Mapped[Usuario] = relationship(lazy="joined")

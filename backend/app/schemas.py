@@ -153,6 +153,7 @@ class UsuarioOut(BaseModel):
     cargo: str
     telefono: str
     email: str
+    tiene_foto: bool
     activo: bool
     debe_cambiar_password: bool
     ultimo_acceso: datetime | None
@@ -254,6 +255,74 @@ class AlcanceOut(AlcanceIn):
     hallazgos: list[HallazgoOut]
 
 
+# ---------- Fases y equipo ----------
+TipoFase = Literal["planeacion", "ejecucion", "reporte"]
+Funcion = Literal["lider", "ejecuta", "aprueba", "apoyo"]
+
+
+class FaseIn(BaseModel):
+    tipo: TipoFase
+    inicio: date
+    fin: date
+
+
+class MiembroIn(BaseModel):
+    usuario_id: int
+    funcion: Funcion = "ejecuta"
+
+
+class EquipoIn(BaseModel):
+    miembros: list[MiembroIn] = Field(min_length=1)
+
+
+class AmpliacionIn(BaseModel):
+    nuevo_fin: date
+    motivo: str = Field(min_length=10, max_length=1000)
+
+
+class AmpliacionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    fin_anterior: date
+    fin_nuevo: date
+    dias_habiles: int
+    motivo: str
+    fecha: datetime
+    usuario: AutorOut
+
+
+class FaseOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    tipo: str
+    nombre: str
+    orden: int
+    inicio: date | None
+    fin: date | None
+    fin_original: date | None
+    dias_habiles: int | None = None
+    estado: str = "pendiente"  # pendiente | en_curso | completada
+    ampliaciones: list[AmpliacionOut] = []
+
+
+class MiembroUsuarioOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    nombre: str
+    cargo: str
+    tiene_foto: bool
+    rol: PerfilCorto
+
+
+class MiembroOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    funcion: str
+    funcion_nombre: str = ""
+    usuario: MiembroUsuarioOut
+
+
+class CandidatoOut(MiembroUsuarioOut):
+    pass
+
+
 # ---------- Auditorías ----------
 class AuditoriaIn(BaseModel):
     codigo: str = Field(min_length=3, max_length=40, examples=["AI_TI_1_2027"])
@@ -262,11 +331,27 @@ class AuditoriaIn(BaseModel):
     periodo_desde: date
     periodo_hasta: date
     perfil_id: int
+    fases: list[FaseIn] = Field(min_length=3, max_length=3,
+                                description="Planeación, ejecución y reporte; seguimiento depende de los planes de acción")
+    equipo: list[MiembroIn] = Field(min_length=1)
 
     @model_validator(mode="after")
-    def periodo_valido(self):
+    def validar(self):
         if self.periodo_hasta < self.periodo_desde:
             raise ValueError("periodo_hasta no puede ser anterior a periodo_desde")
+        fases = {f.tipo: f for f in self.fases}
+        if set(fases) != {"planeacion", "ejecucion", "reporte"}:
+            raise ValueError("Debe indicar una sola vez las fases planeacion, ejecucion y reporte")
+        orden = [fases["planeacion"], fases["ejecucion"], fases["reporte"]]
+        for fase in orden:
+            if fase.fin < fase.inicio:
+                raise ValueError(f"En {fase.tipo}, la fecha de fin es anterior a la de inicio")
+        for anterior, siguiente in zip(orden, orden[1:]):
+            if siguiente.inicio <= anterior.fin:
+                raise ValueError(f"{siguiente.tipo} debe empezar después de que termine {anterior.tipo}")
+        ids = [m.usuario_id for m in self.equipo]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Un integrante aparece repetido en el equipo")
         return self
 
 
@@ -285,6 +370,10 @@ class AuditoriaResumen(BaseModel):
 class AuditoriaOut(AuditoriaResumen):
     objetivo: str
     alcances: list[AlcanceOut]
+    fases: list[FaseOut] = []
+    equipo: list[MiembroOut] = []
+    planes_total: int = 0
+    proximo_vencimiento: date | None = None
     conteo_por_nivel: dict[str, int] = {}
     comentarios_abiertos: int = 0
 

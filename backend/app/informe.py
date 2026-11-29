@@ -8,9 +8,12 @@ from io import BytesIO
 
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.shared import Pt, RGBColor
+from docx.shared import Inches, Pt, RGBColor
 
-from .models import Auditoria
+from .graficos import cronograma_png, equipo_png
+
+from .models import FUNCIONES, Auditoria
+from .routers.fotos import ruta_foto
 
 AZUL = RGBColor(0x1F, 0x3A, 0x5F)
 
@@ -51,6 +54,16 @@ def generar_informe(auditoria: Auditoria) -> bytes:
     _titulo(doc, "Alcance", 2)
     for alcance in auditoria.alcances:
         doc.add_paragraph(f"{alcance.referencia} — {alcance.nombre}", style="List Bullet")
+
+    if auditoria.fases:
+        _titulo(doc, "Cronograma de trabajo", 2)
+        doc.add_picture(BytesIO(cronograma_png(auditoria.fases)), width=Inches(6.3))
+    if auditoria.equipo:
+        _titulo(doc, "Equipo auditor", 2)
+        miembros = [(m.usuario.nombre, m.usuario.cargo or FUNCIONES.get(m.funcion, ""), ruta_foto(m.usuario))
+                    for m in auditoria.equipo]
+        ancho = 6.3 if len(miembros) >= 3 else 2.3 * len(miembros)
+        doc.add_picture(BytesIO(equipo_png(miembros)), width=Inches(ancho))
 
     hallazgos = [h for a in auditoria.alcances for h in a.hallazgos]
     _titulo(doc, "Resumen de hallazgos", 2)

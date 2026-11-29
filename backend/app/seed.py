@@ -9,14 +9,17 @@ from datetime import date
 from sqlalchemy import select
 
 from .database import Base, SessionLocal, engine
-from .models import AccesoAuditoria, Alcance, Auditoria, Hallazgo, Perfil, PlanAccion, Rol, Usuario, UsuarioPerfil
+from .models import (
+    AccesoAuditoria, Alcance, Auditoria, FaseAuditoria, Hallazgo, MiembroEquipo, Perfil, PlanAccion, Rol, Usuario,
+    UsuarioPerfil,
+)
 from .permisos import PERFILES_INICIALES, ROLES_INICIALES
 from .security import hash_password
 
 # correo, nombre, cargo, rol, {perfil: nivel por defecto}
 USUARIOS = [
-    ("junior@folio.demo", "Julián Junior", "Auditor junior", "Auditor Junior", {"TI & SI": "editar"}),
-    ("senior@folio.demo", "Sara Senior", "Auditora senior", "Auditor Senior", {"TI & SI": "editar", "Procesos": "ver"}),
+    ("junior@folio.demo", "Julián Junior", "Auditor junior de TI & SI", "Auditor Junior", {"TI & SI": "editar"}),
+    ("senior@folio.demo", "Sara Senior", "Auditora senior de TI & SI", "Auditor Senior", {"TI & SI": "editar", "Procesos": "ver"}),
     ("procesos@folio.demo", "Pedro Procesos", "Auditor junior", "Auditor Junior", {"Procesos": "editar"}),
     ("centros@folio.demo", "Carla Centros", "Auditora senior", "Auditor Senior", {"Centros Operativos": "editar"}),
     ("general@folio.demo", "Gloria General", "Auditora general", "Auditor General", {}),
@@ -85,6 +88,28 @@ def main() -> None:
             perfil=perfiles["TI & SI"], creado_por=usuarios["senior@folio.demo"].id,
         )
         seguridad.alcances = [Alcance(referencia="AP.PT.A1", nombre="Gestión de accesos")]
+        u = usuarios
+        cronogramas = {
+            ti: [(date(2026, 7, 6), date(2026, 7, 17)), (date(2026, 7, 21), date(2026, 8, 11)),
+                 (date(2026, 8, 12), date(2026, 8, 21))],
+            procesos: [(date(2026, 11, 2), date(2026, 11, 13)), (date(2026, 11, 16), date(2026, 12, 4)),
+                       (date(2026, 12, 7), date(2026, 12, 18))],
+            seguridad: [(date(2026, 11, 23), date(2026, 12, 4)), (date(2026, 12, 7), date(2026, 12, 22)),
+                        (date(2027, 1, 12), date(2027, 1, 22))],
+        }
+        for auditoria, fechas in cronogramas.items():
+            auditoria.fases = [
+                FaseAuditoria(tipo="planeacion", orden=1, inicio=fechas[0][0], fin=fechas[0][1]),
+                FaseAuditoria(tipo="ejecucion", orden=2, inicio=fechas[1][0], fin=fechas[1][1]),
+                FaseAuditoria(tipo="reporte", orden=3, inicio=fechas[2][0], fin=fechas[2][1]),
+                FaseAuditoria(tipo="seguimiento", orden=4),
+            ]
+        for auditoria in (ti, seguridad):
+            auditoria.equipo = [MiembroEquipo(usuario=u["senior@folio.demo"], funcion="lider"),
+                                MiembroEquipo(usuario=u["junior@folio.demo"], funcion="ejecuta"),
+                                MiembroEquipo(usuario=u["general@folio.demo"], funcion="aprueba")]
+        procesos.equipo = [MiembroEquipo(usuario=u["procesos@folio.demo"], funcion="lider"),
+                           MiembroEquipo(usuario=u["general@folio.demo"], funcion="aprueba")]
         db.add_all([ti, procesos, seguridad])
         db.flush()
         usuarios["junior@folio.demo"].accesos = [AccesoAuditoria(auditoria_id=seguridad.id, nivel="ver")]

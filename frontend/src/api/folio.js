@@ -32,6 +32,25 @@ export const comentar = (hallazgoId, datos) =>
 export const resolverComentario = (id) =>
   api.patch(`/api/auditorias/comentarios/${id}/resolver`).then((r) => r.data);
 
+// ---------- Cronograma y equipo ----------
+export const candidatosEquipo = (perfilId) =>
+  api.get("/api/auditorias/equipo/candidatos", { params: { perfil_id: perfilId } }).then((r) => r.data);
+export const editarEquipo = (auditoriaId, miembros) =>
+  api.put(`/api/auditorias/${auditoriaId}/equipo`, { miembros }).then((r) => r.data);
+export const ampliarFase = (auditoriaId, tipo, datos) =>
+  api.post(`/api/auditorias/${auditoriaId}/fases/${tipo}/ampliar`, datos).then((r) => r.data);
+
+// ---------- Fotos de perfil ----------
+const formFoto = (archivo) => {
+  const datos = new FormData();
+  datos.append("archivo", archivo);
+  return datos;
+};
+export const obtenerFoto = (usuarioId) =>
+  api.get(`/api/usuarios/${usuarioId}/foto`, { responseType: "blob" }).then((r) => r.data);
+export const subirMiFoto = (archivo) => api.put("/api/auth/foto", formFoto(archivo)).then((r) => r.data);
+export const quitarMiFoto = () => api.delete("/api/auth/foto").then((r) => r.data);
+
 export const cambiarEstado = (auditoriaId, accion) =>
   api.post(`/api/auditorias/${auditoriaId}/${accion}`).then((r) => r.data);
 
@@ -70,6 +89,8 @@ export const admin = {
     crear: (d) => api.post("/api/admin/usuarios", d).then((r) => r.data),
     editar: (id, d) => api.put(`/api/admin/usuarios/${id}`, d).then((r) => r.data),
     restablecer: (id, nueva) => api.post(`/api/admin/usuarios/${id}/restablecer-password`, { nueva }),
+    subirFoto: (id, archivo) => api.put(`/api/admin/usuarios/${id}/foto`, formFoto(archivo)).then((r) => r.data),
+    quitarFoto: (id) => api.delete(`/api/admin/usuarios/${id}/foto`).then((r) => r.data),
     exportar: () => descargar("/api/admin/usuarios/exportar", "usuarios_roles_permisos.csv"),
   },
 };

@@ -1,16 +1,13 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { mensajeError } from "../api/client";
-import { crearAuditoria, listarAuditorias, perfilesActivos } from "../api/folio";
+import { Link } from "react-router-dom";
+import { listarAuditorias, perfilesActivos } from "../api/folio";
 import EstadoBadge from "../components/EstadoBadge";
 import { useAuth } from "../context/AuthContext";
 import { useApi } from "../hooks/useApi";
 
-const VACIA = { codigo: "", nombre: "", objetivo: "", periodo_desde: "", periodo_hasta: "", perfil_id: "" };
 
 export default function AuditoriasPage() {
   const { usuario, puede } = useAuth();
-  const navegar = useNavigate();
   const [filtro, setFiltro] = useState("");
   const { datos: auditorias, cargando, error } = useApi(() => listarAuditorias(filtro), [filtro]);
   const { datos: todos } = useApi(perfilesActivos);
@@ -22,73 +19,17 @@ export default function AuditoriasPage() {
     ? misPerfiles
     : usuario.asignaciones.filter((a) => a.nivel === "editar").map((a) => a.perfil);
 
-  const [mostrarForm, setMostrarForm] = useState(false);
-  const [form, setForm] = useState(VACIA);
-  const [errorForm, setErrorForm] = useState("");
-
-  const cambiar = (e) => setForm({ ...form, [e.target.name]: e.target.value });
-
-  async function guardar(e) {
-    e.preventDefault();
-    setErrorForm("");
-    try {
-      const nueva = await crearAuditoria({ ...form, perfil_id: Number(form.perfil_id) });
-      navegar(`/auditorias/${nueva.id}`); // navegación programática al detalle
-    } catch (err) {
-      setErrorForm(mensajeError(err));
-    }
-  }
 
   return (
     <section>
       <div className="encabezado">
         <h1>Auditorías</h1>
         {puede("auditorias.crear") && perfilesEdicion.length > 0 && (
-          <button onClick={() => setMostrarForm(!mostrarForm)}>{mostrarForm ? "Cancelar" : "Nueva auditoría"}</button>
+          <Link to="/auditorias/nueva" className="boton">
+            Nueva auditoría
+          </Link>
         )}
       </div>
-
-      {mostrarForm && (
-        <form className="tarjeta formulario" onSubmit={guardar}>
-          <div className="fila">
-            <label>
-              Código
-              <input name="codigo" value={form.codigo} onChange={cambiar} placeholder="AI_TI_1_2027" required />
-            </label>
-            <label className="ancho">
-              Nombre
-              <input name="nombre" value={form.nombre} onChange={cambiar} required />
-            </label>
-          </div>
-          <label>
-            Perfil
-            <select name="perfil_id" value={form.perfil_id} onChange={cambiar} required>
-              <option value="">Seleccione…</option>
-              {perfilesEdicion.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.nombre}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Objetivo
-            <textarea name="objetivo" value={form.objetivo} onChange={cambiar} rows={3} required />
-          </label>
-          <div className="fila">
-            <label>
-              Periodo desde
-              <input type="date" name="periodo_desde" value={form.periodo_desde} onChange={cambiar} required />
-            </label>
-            <label>
-              Periodo hasta
-              <input type="date" name="periodo_hasta" value={form.periodo_hasta} onChange={cambiar} required />
-            </label>
-          </div>
-          {errorForm && <p className="error">{errorForm}</p>}
-          <button>Crear auditoría</button>
-        </form>
-      )}
 
       <div className="filtros">
         <label>

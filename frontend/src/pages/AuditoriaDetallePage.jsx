@@ -1,7 +1,11 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { mensajeError } from "../api/client";
-import { cambiarEstado, crearAlcance, descargarInforme, obtenerAuditoria } from "../api/folio";
+import { cambiarEstado, crearAlcance, descargarInforme, editarEquipo, obtenerAuditoria } from "../api/folio";
+import AmpliarFaseModal from "../components/AmpliarFaseModal";
+import Cronograma from "../components/Cronograma";
+import EquipoAuditor from "../components/EquipoAuditor";
+import EquipoSelector from "../components/EquipoSelector";
 import EstadoBadge from "../components/EstadoBadge";
 import HallazgoCard from "../components/HallazgoCard";
 import HallazgoForm from "../components/HallazgoForm";
@@ -16,12 +20,15 @@ export default function AuditoriaDetallePage() {
   const [alcance, setAlcance] = useState({ referencia: "", nombre: "" });
   const [formHallazgo, setFormHallazgo] = useState(null); // id del alcance con formulario abierto
   const [aviso, setAviso] = useState("");
+  const [ampliando, setAmpliando] = useState(false);
+  const [equipo, setEquipo] = useState(null); // edición del equipo: lista de { usuario, funcion }
 
   if (cargando && !auditoria) return <p>Cargando…</p>;
   if (error) return <p className="error">{error}</p>;
 
   const lectura = auditoria.acceso !== "editar"; // acceso "solo ver" a esta auditoría
   const editable = auditoria.estado === "borrador" && puede("auditorias.editar") && !lectura;
+  const puedeAmpliar = puede("fases.ampliar") && !lectura && auditoria.estado !== "aprobada";
   let contador = 0;
 
   async function ejecutar(promesa) {
@@ -87,6 +94,67 @@ export default function AuditoriaDetallePage() {
           <strong>{auditoria.comentarios_abiertos}</strong> comentarios abiertos
         </div>
       </div>
+
+      <div className="secciones">
+        <Cronograma
+          fases={auditoria.fases}
+          planesTotal={auditoria.planes_total}
+          proximoVencimiento={auditoria.proximo_vencimiento}
+          accion={
+            puedeAmpliar && (
+              <button className="secundario" onClick={() => setAmpliando(true)}>
+                Ampliar fase
+              </button>
+            )
+          }
+        />
+        <EquipoAuditor
+          equipo={auditoria.equipo}
+          accion={
+            puedeAmpliar && (
+              <button className="secundario" onClick={() => setEquipo(auditoria.equipo.map((m) => ({ usuario: m.usuario, funcion: m.funcion })))}>
+                Editar equipo
+              </button>
+            )
+          }
+        />
+      </div>
+
+      {ampliando && (
+        <AmpliarFaseModal
+          auditoria={auditoria}
+          alCerrar={() => setAmpliando(false)}
+          alGuardar={() => {
+            setAmpliando(false);
+            recargar();
+          }}
+        />
+      )}
+
+      {equipo && (
+        <div className="modal-fondo" onClick={() => setEquipo(null)}>
+          <div className="modal modal-ancho formulario" role="dialog" aria-label="Editar equipo" onClick={(e) => e.stopPropagation()}>
+            <h2 className="sin-margen">Editar equipo auditor</h2>
+            <EquipoSelector perfilId={auditoria.perfil.id} miembros={equipo} alCambiar={setEquipo} />
+            <div className="acciones derecha">
+              <button type="button" className="secundario" onClick={() => setEquipo(null)}>
+                Cancelar
+              </button>
+              <button
+                disabled={equipo.length === 0}
+                onClick={async () => {
+                  await ejecutar(
+                    editarEquipo(auditoria.id, equipo.map((m) => ({ usuario_id: m.usuario.id, funcion: m.funcion })))
+                  );
+                  setEquipo(null);
+                }}
+              >
+                Guardar equipo
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <h2>Objetivo</h2>
       <p>{auditoria.objetivo}</p>

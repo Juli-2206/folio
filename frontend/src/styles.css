@@ -124,3 +124,78 @@ label.check input { width: auto; }
 .tabla.compacta { margin-top: 8px; font-size: .88rem; }
 .tabla.compacta td { padding: 6px 10px; }
 .tabla.compacta select { padding: 4px 6px; }
+
+/* ---------- Cronograma, equipo y fotos (opción A) ---------- */
+.sin-margen { margin: 0; }
+.pequeno { font-size: .8rem; }
+.etiqueta { font-size: .75rem; font-weight: 600; color: var(--sutil); text-transform: uppercase; letter-spacing: .03em; }
+.derecha { justify-content: flex-end; }
+a.boton { display: inline-block; background: var(--acento); color: #fff; border-radius: 6px; padding: 8px 14px; text-decoration: none; }
+a.boton.secundario { background: #fff; color: var(--acento); border: 1px solid var(--acento); }
+.secciones { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
+.seccion { border-radius: 16px; padding: 22px; display: flex; flex-direction: column; gap: 14px; }
+.seccion h2 { color: var(--azul); }
+.barra-fases { display: flex; gap: 3px; height: 12px; border-radius: 999px; overflow: hidden; }
+.segmento.abierto { background: repeating-linear-gradient(45deg, #F2C94C 0 6px, #FBE7A8 6px 12px); }
+.fases { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+.fase { border: 1px solid var(--borde); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+.fase.ampliada { border-color: #F3C7AE; background: #FFFAF6; }
+.fase.abierta { border-style: dashed; border-color: #D9B44A; }
+.fase h3 { margin: 0; font-size: 1rem; }
+.fase-cabecera { display: flex; justify-content: space-between; align-items: center; }
+.fase-icono { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; }
+.fase-numero { font-size: .72rem; font-weight: 700; }
+.fase-fechas { margin: 0; font-weight: 600; }
+.fase p.sutil { margin: 0; }
+.chip-estado { align-self: flex-start; font-size: .75rem; font-weight: 600; padding: 3px 10px; border-radius: 999px; }
+.estado-ok { background: #E3F3E4; color: #1E6B2A; }
+.estado-curso { background: #FFF1D6; color: #8A5300; }
+.estado-pendiente { background: #EEF0F3; color: #3F4B58; }
+.estado-ampliada { background: #FDE6D8; color: #9A3412; cursor: help; }
+.equipo { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+.miembro { border: 1px solid var(--borde); border-radius: 16px; overflow: hidden; }
+.miembro-banda { height: 60px; background: var(--azul-claro); }
+.miembro-cuerpo { margin-top: -44px; padding: 0 18px 18px; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; }
+.miembro-cuerpo h3 { margin: 6px 0 0; font-size: 1rem; }
+.miembro-foto { border: 4px solid #fff; }
+.chip-funcion { margin-top: 6px; font-size: .75rem; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: #EEF0F3; color: #3F4B58; }
+.chip-funcion.lider { background: var(--azul-claro); color: var(--azul); }
+.foto { border-radius: 50%; object-fit: cover; flex: none; display: inline-grid; place-items: center; font-weight: 700; box-sizing: border-box; }
+.persona { display: flex; align-items: center; gap: 10px; }
+.foto-editor { display: flex; gap: 18px; align-items: center; margin: 6px 0 14px; }
+.foto-editor-acciones { display: flex; flex-direction: column; gap: 8px; }
+/* Formulario de nueva auditoría */
+.pagina-formulario { display: flex; flex-direction: column; gap: 16px; }
+.pagina-formulario h1 { margin: 0; }
+.paso { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--azul-claro); color: var(--acento); font-size: .85rem; margin-right: 6px; }
+.rejilla-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 16px; }
+.rejilla-4 label { margin: 0; }
+.span-2 { grid-column: span 2; }
+.span-3 { grid-column: span 3; }
+.tabla-fases { display: grid; grid-template-columns: 200px repeat(2, minmax(0, 1fr)) 150px; gap: 10px 16px; align-items: center; }
+.fila-fase { display: contents; }
+.nombre-fase { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.punto { width: 12px; height: 12px; border-radius: 4px; }
+.selector-equipo { display: flex; flex-direction: column; gap: 10px; }
+.selector-equipo label { margin: 0; }
+.sugerencias { list-style: none; margin: -4px 0 0; padding: 6px; border: 1px solid var(--borde); border-radius: 10px; background: #fff; }
+.sugerencia { display: flex; align-items: center; gap: 10px; width: 100%; background: none; color: var(--texto); text-align: left; padding: 6px 8px; }
+.sugerencia:hover { background: var(--azul-claro); }
+.chip-boton { background: var(--azul-claro); color: var(--azul); border-radius: 999px; padding: 4px 12px; font-size: .85rem; }
+.integrantes { display: flex; flex-direction: column; gap: 8px; }
+.integrante { display: flex; align-items: center; gap: 14px; padding: 10px 12px; border: 1px solid var(--borde); border-radius: 12px; }
+.integrante-datos { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.integrante-funcion { width: 210px; }
+.icono-boton { background: #fff; color: var(--sutil); border: 1px solid var(--borde); width: 40px; height: 40px; padding: 0; }
+/* Ventanas modales */
+.modal-fondo { position: fixed; inset: 0; background: rgba(20, 30, 45, .45); display: grid; place-items: center; padding: 20px; z-index: 10; }
+.modal { background: #fff; border-radius: 16px; padding: 24px; width: min(520px, 100%); max-height: 90vh; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+.modal-ancho { width: min(760px, 100%); }
+.modal label { margin: 0; }
+.aviso-ampliacion { margin: 0; padding: 10px 12px; border-radius: 8px; background: #FDE6D8; color: #9A3412; font-size: .88rem; }
+.historial { margin: 4px 0 0; padding-left: 18px; font-size: .85rem; }
+@media (max-width: 900px) {
+  .fases, .rejilla-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tabla-fases { grid-template-columns: 1fr 1fr; }
+  .tabla-fases > .etiqueta { display: none; }
+}

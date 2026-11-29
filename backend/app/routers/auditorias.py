@@ -1,15 +1,22 @@
 """Recursos REST de Folio: auditorías, alcances, hallazgos, comentarios y flujo de aprobación."""
+from datetime import date, timedelta
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..informe import generar_informe
-from ..models import Alcance, Auditoria, Comentario, Hallazgo, Perfil, PlanAccion, Usuario
+from ..fechas import dias_habiles, sumar_habiles
+from ..models import (
+    FASES, FUNCIONES, Alcance, AmpliacionFase, Auditoria, Comentario, FaseAuditoria, Hallazgo, MiembroEquipo, Perfil,
+    PlanAccion, Usuario,
+)
 from ..schemas import (
+    AmpliacionIn, CandidatoOut, EquipoIn, FaseOut, MiembroIn, MiembroOut,
     AlcanceIn, AlcanceOut, AuditoriaIn, AuditoriaOut, AuditoriaResumen, ComentarioIn,
     ComentarioOut, HallazgoIn, HallazgoOut, HallazgoUpdate,
 )
+from ..informe import generar_informe
 from ..security import nivel_acceso, perfiles_permitidos, registrar, require_permiso, verificar_acceso
 
 router = APIRouter(prefix="/api/auditorias", tags=["Auditorías"])
@@ -38,9 +45,40 @@ def _hallazgo(db: Session, hallazgo_id: int, usuario: Usuario, editar: bool = Tr
     return hallazgo
 
 
+def _fases(auditoria: Auditoria, planes: list[PlanAccion]) -> list[FaseOut]:
+    hoy = date.today()
+    salida = []
+    for fase in auditoria.fases:
+        item = FaseOut.model_validate(fase)
+        if fase.inicio and fase.fin:
+            item.dias_habiles = dias_habiles(fase.inicio, fase.fin)
+            item.estado = "pendiente" if hoy < fase.inicio else "completada" if hoy > fase.fin else "en_curso"
+        else:  # seguimiento: depende de los planes de acción y de la aprobación del informe
+            pendientes = [p for p in planes if p.fecha_compromiso >= hoy]
+            item.estado = ("en_curso" if auditoria.estado == "aprobada" and pendientes
+                           else "completada" if auditoria.estado == "aprobada" else "pendiente")
+        salida.append(item)
+    return salida
+
+
+def _equipo(auditoria: Auditoria) -> list[MiembroOut]:
+    salida = []
+    for miembro in auditoria.equipo:
+        item = MiembroOut.model_validate(miembro)
+        item.funcion_nombre = FUNCIONES.get(miembro.funcion, miembro.funcion)
+        salida.append(item)
+    return salida
+
+
 def _detalle(auditoria: Auditoria, usuario: Usuario) -> AuditoriaOut:
     salida = AuditoriaOut.model_validate(auditoria)
     salida.acceso = nivel_acceso(usuario, auditoria) or "ver"
+    planes = [p for a in auditoria.alcances for h in a.hallazgos for p in h.planes]
+    salida.fases = _fases(auditoria, planes)
+    salida.equipo = _equipo(auditoria)
+    salida.planes_total = len(planes)
+    futuros = sorted(p.fecha_compromiso for p in planes if p.fecha_compromiso >= date.today())
+    salida.proximo_vencimiento = futuros[0] if futuros else None
     hallazgos = [h for a in auditoria.alcances for h in a.hallazgos]
     salida.conteo_por_nivel = {n: sum(1 for h in hallazgos if h.nivel_riesgo == n) for n in ("alto", "medio", "bajo")}
     salida.comentarios_abiertos = sum(1 for h in hallazgos for c in h.comentarios if not c.resuelto)
@@ -79,7 +117,14 @@ def crear(datos: AuditoriaIn, request: Request, db: Session = Depends(get_db),
         raise HTTPException(status_code=403, detail="No tiene permiso de edición en ese perfil")
     if db.scalar(select(Auditoria).where(Auditoria.codigo == datos.codigo)):
         raise HTTPException(status_code=409, detail="Ya existe una auditoría con ese código")
-    auditoria = Auditoria(**datos.model_dump(), creado_por=usuario.id)
+    auditoria = Auditoria(**datos.model_dump(exclude={"fases", "equipo"}), creado_por=usuario.id)
+    fases = {f.tipo: f for f in datos.fases}
+    auditoria.fases = [
+        FaseAuditoria(tipo=tipo, orden=orden, inicio=fases[tipo].inicio if tipo in fases else None,
+                      fin=fases[tipo].fin if tipo in fases else None)
+        for tipo, (orden, _) in FASES.items()
+    ]
+    auditoria.equipo = _validar_equipo(db, datos.equipo, perfil)
     db.add(auditoria)
     db.flush()
     registrar(db, request, usuario.email, "crear", "auditoria", auditoria.id, datos.codigo)
@@ -222,6 +267,94 @@ def aprobar(auditoria_id: int, request: Request, db: Session = Depends(get_db),
     auditoria.estado = "aprobada"
     registrar(db, request, usuario.email, "aprobar", "auditoria", auditoria.id)
     db.commit()
+    return _detalle(auditoria, usuario)
+
+
+# ---------- equipo auditor ----------
+def _puede_integrar(usuario: Usuario, perfil_id: int) -> bool:
+    """Puede integrar el equipo quien ve todos los perfiles o tiene el perfil con nivel editar."""
+    if usuario.ve_todos_los_perfiles:
+        return True
+    return any(a.perfil_id == perfil_id and a.nivel == "editar" for a in usuario.asignaciones)
+
+
+def _validar_equipo(db: Session, miembros: list[MiembroIn], perfil: Perfil) -> list[MiembroEquipo]:
+    usuarios = {u.id: u for u in db.scalars(select(Usuario).where(Usuario.id.in_([m.usuario_id for m in miembros])))}
+    for m in miembros:
+        u = usuarios.get(m.usuario_id)
+        if u is None or not u.activo or not _puede_integrar(u, perfil.id):
+            raise HTTPException(status_code=422,
+                                detail=f"El usuario {m.usuario_id} no existe, está inactivo o no tiene el perfil {perfil.nombre}")
+    equipo = [MiembroEquipo(usuario_id=m.usuario_id, funcion=m.funcion) for m in miembros]
+    # El Auditor General (quien aprueba) se agrega automáticamente si no está
+    if not any(m.funcion == "aprueba" for m in miembros):
+        for u in db.scalars(select(Usuario).where(Usuario.activo.is_(True)).order_by(Usuario.id)):
+            if u.tiene("auditorias.aprobar") and u.id not in usuarios:
+                equipo.append(MiembroEquipo(usuario_id=u.id, funcion="aprueba"))
+                break
+    return equipo
+
+
+@router.get("/equipo/candidatos", response_model=list[CandidatoOut], tags=["Equipo auditor"],
+            summary="Usuarios que pueden integrar el equipo de una auditoría del perfil")
+def candidatos(perfil_id: int, db: Session = Depends(get_db),
+               _: Usuario = Depends(require_permiso("auditorias.crear", "auditorias.editar"))):
+    activos = db.scalars(select(Usuario).where(Usuario.activo.is_(True)).order_by(Usuario.nombre))
+    return [u for u in activos if _puede_integrar(u, perfil_id)]
+
+
+@router.put("/{auditoria_id}/equipo", response_model=AuditoriaOut, tags=["Equipo auditor"],
+            summary="Reemplazar el equipo auditor")
+def editar_equipo(auditoria_id: int, datos: EquipoIn, request: Request, db: Session = Depends(get_db),
+                  usuario: Usuario = Depends(require_permiso("auditorias.editar", "fases.ampliar"))):
+    auditoria = _auditoria(db, auditoria_id, usuario, editar=True)
+    if auditoria.estado == "aprobada":
+        raise HTTPException(status_code=409, detail="La auditoría ya fue aprobada")
+    ids = [m.usuario_id for m in datos.miembros]
+    if len(ids) != len(set(ids)):
+        raise HTTPException(status_code=422, detail="Un integrante aparece repetido en el equipo")
+    nuevo = _validar_equipo(db, datos.miembros, auditoria.perfil)
+    auditoria.equipo.clear()
+    db.flush()
+    auditoria.equipo = nuevo
+    registrar(db, request, usuario.email, "editar_equipo", "auditoria", auditoria.id,
+              ", ".join(f"{m.usuario_id}:{m.funcion}" for m in nuevo))
+    db.commit()
+    db.refresh(auditoria)
+    return _detalle(auditoria, usuario)
+
+
+# ---------- cronograma ----------
+@router.post("/{auditoria_id}/fases/{tipo}/ampliar", response_model=AuditoriaOut, tags=["Cronograma"],
+             summary="Ampliar una fase (corre las fases siguientes)")
+def ampliar_fase(auditoria_id: int, tipo: str, datos: AmpliacionIn, request: Request, db: Session = Depends(get_db),
+                 usuario: Usuario = Depends(require_permiso("fases.ampliar"))):
+    auditoria = _auditoria(db, auditoria_id, usuario, editar=True)
+    if auditoria.estado == "aprobada":
+        raise HTTPException(status_code=409, detail="La auditoría ya fue aprobada")
+    fase = next((f for f in auditoria.fases if f.tipo == tipo), None)
+    if fase is None or fase.fin is None:
+        raise HTTPException(status_code=422, detail="Esa fase no existe o no tiene fechas propias")
+    if datos.nuevo_fin <= fase.fin:
+        raise HTTPException(status_code=422, detail="La nueva fecha de fin debe ser posterior a la actual")
+
+    dias = dias_habiles(fase.fin + timedelta(days=1), datos.nuevo_fin)
+    if dias == 0:
+        raise HTTPException(status_code=422, detail="La ampliación no suma días hábiles")
+    if fase.fin_original is None:
+        fase.fin_original = fase.fin
+    fase.ampliaciones.append(AmpliacionFase(fin_anterior=fase.fin, fin_nuevo=datos.nuevo_fin, dias_habiles=dias,
+                                            motivo=datos.motivo, usuario_id=usuario.id))
+    fase.fin = datos.nuevo_fin
+    # Las fases siguientes se corren la misma cantidad de días hábiles
+    for siguiente in auditoria.fases:
+        if siguiente.orden > fase.orden and siguiente.inicio and siguiente.fin:
+            siguiente.inicio = sumar_habiles(siguiente.inicio, dias)
+            siguiente.fin = sumar_habiles(siguiente.fin, dias)
+    registrar(db, request, usuario.email, "ampliar_fase", "auditoria", auditoria.id,
+              f"{tipo}: +{dias} días hábiles hasta {datos.nuevo_fin}. Motivo: {datos.motivo}")
+    db.commit()
+    db.refresh(auditoria)
     return _detalle(auditoria, usuario)
 
 

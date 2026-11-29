@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { mensajeError } from "../api/client";
-import { cambiarPassword } from "../api/folio";
+import { cambiarPassword, quitarMiFoto, subirMiFoto } from "../api/folio";
+import FotoEditor from "../components/FotoEditor";
 import { useAuth } from "../context/AuthContext";
 
 const REGLAS = [
@@ -46,6 +47,7 @@ export default function MiCuentaPage() {
       <div className="columnas">
         <div className="tarjeta">
           <h3>Mis datos</h3>
+          <FotoEditor usuario={usuario} subir={subirMiFoto} quitar={quitarMiFoto} alCambiar={refrescar} />
           <dl className="datos">
             <dt>Nombre</dt>
             <dd>{usuario.nombre}</dd>

@@ -3,6 +3,8 @@ import { mensajeError } from "../../api/client";
 import { admin, perfilesActivos } from "../../api/folio";
 import { useAuth } from "../../context/AuthContext";
 import { useApi } from "../../hooks/useApi";
+import FotoEditor from "../../components/FotoEditor";
+import FotoUsuario from "../../components/FotoUsuario";
 
 const VACIO = {
   nombre: "",
@@ -86,6 +88,7 @@ export default function UsuariosAdminPage() {
       cargo: u.cargo,
       telefono: u.telefono,
       email: u.email,
+      tiene_foto: u.tiene_foto,
       rol_id: u.rol.id,
       perfiles: Object.fromEntries(u.asignaciones.map((a) => [a.perfil_id, a.nivel])),
       accesos: Object.fromEntries(u.accesos.map((a) => [a.auditoria_id, { nivel: a.nivel, perfil_id: a.perfil_id }])),
@@ -108,7 +111,7 @@ export default function UsuariosAdminPage() {
 
   function guardar(e) {
     e.preventDefault();
-    const { id, password_inicial, perfiles, accesos, ...resto } = form;
+    const { id, password_inicial, perfiles, accesos, tiene_foto, ...resto } = form;
     const datos = {
       ...resto,
       rol_id: Number(resto.rol_id),
@@ -140,6 +143,19 @@ export default function UsuariosAdminPage() {
         <form className="tarjeta formulario" onSubmit={guardar}>
           <h3>{form.id ? `Editar usuario: ${form.nombre}` : "Nuevo usuario"}</h3>
           <h4>Datos del auditor</h4>
+          {form.id ? (
+            <FotoEditor
+              usuario={{ id: form.id, nombre: form.nombre, tiene_foto: form.tiene_foto }}
+              subir={(archivo) => admin.usuarios.subirFoto(form.id, archivo)}
+              quitar={() => admin.usuarios.quitarFoto(form.id)}
+              alCambiar={(u) => {
+                setForm((f) => ({ ...f, tiene_foto: u.tiene_foto }));
+                recargar();
+              }}
+            />
+          ) : (
+            <p className="sutil pequeno">La foto (opcional) se puede subir después de crear el usuario.</p>
+          )}
           <div className="fila">
             <label className="ancho">
               Nombre completo
@@ -297,8 +313,13 @@ export default function UsuariosAdminPage() {
             {usuarios.map((u) => (
               <tr key={u.id}>
                 <td>
-                  <strong>{u.nombre}</strong>
-                  <div className="sutil">{u.cargo}</div>
+                  <div className="persona">
+                    <FotoUsuario usuario={u} tamano={36} />
+                    <div>
+                      <strong>{u.nombre}</strong>
+                      <div className="sutil">{u.cargo}</div>
+                    </div>
+                  </div>
                 </td>
                 <td>{u.email}</td>
                 <td>{u.rol.nombre}</td>

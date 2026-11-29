@@ -4,6 +4,7 @@ import tempfile
 
 os.environ["DATABASE_URL"] = "sqlite:///" + os.path.join(tempfile.mkdtemp(), "test.db")
 os.environ["SECRET_KEY"] = "clave-solo-para-pruebas-0123456789"
+os.environ["FOTOS_DIR"] = os.path.join(tempfile.mkdtemp(), "fotos")
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -30,6 +31,16 @@ def token(client, email, clave=CLAVE):
 def perfil_id(client, nombre):
     perfiles = client.get("/api/admin/perfiles/activos", headers=token(client, "junior@folio.demo")).json()
     return next(p["id"] for p in perfiles if p["nombre"] == nombre)
+
+
+FASES = [{"tipo": "planeacion", "inicio": "2026-07-06", "fin": "2026-07-17"},
+         {"tipo": "ejecucion", "inicio": "2026-07-21", "fin": "2026-08-07"},
+         {"tipo": "reporte", "inicio": "2026-08-12", "fin": "2026-08-21"}]
+
+
+def usuario_id(client, email):
+    usuarios = client.get("/api/admin/usuarios", headers=token(client, "general@folio.demo")).json()
+    return next(u["id"] for u in usuarios if u["email"] == email)
 
 
 HALLAZGO = {
@@ -71,7 +82,8 @@ def test_aislamiento_por_perfil(client):
     # el junior no puede crear auditorías en un perfil que no tiene
     r = client.post("/api/auditorias", headers=junior, json={
         "codigo": "AI_X", "nombre": "No permitida", "objetivo": "Intento en otro perfil.",
-        "periodo_desde": "2026-01-01", "periodo_hasta": "2026-02-01", "perfil_id": perfil_id(client, "Procesos")})
+        "periodo_desde": "2026-01-01", "periodo_hasta": "2026-02-01", "perfil_id": perfil_id(client, "Procesos"),
+        "fases": FASES, "equipo": [{"usuario_id": 1}]})
     assert r.status_code == 403
 
 
@@ -80,8 +92,9 @@ def test_flujo_completo(client):
 
     r = client.post("/api/auditorias", headers=jun, json={
         "codigo": "AI_TEST_1_2027", "nombre": "Auditoría de prueba", "objetivo": "Probar el flujo completo de Folio.",
-        "periodo_desde": "2026-01-01", "periodo_hasta": "2026-06-30", "perfil_id": perfil_id(client, "TI & SI")})
-    assert r.status_code == 201
+        "periodo_desde": "2026-01-01", "periodo_hasta": "2026-06-30", "perfil_id": perfil_id(client, "TI & SI"),
+        "fases": FASES, "equipo": [{"usuario_id": usuario_id(client, "junior@folio.demo"), "funcion": "ejecuta"}]})
+    assert r.status_code == 201, r.text
     aid = r.json()["id"]
 
     alcance_id = client.post(f"/api/auditorias/{aid}/alcances", headers=jun,
@@ -178,7 +191,8 @@ def test_niveles_por_perfil_y_por_auditoria(client):
     assert pro["acceso"] == "ver"
     r = client.post("/api/auditorias", headers=sen, json={
         "codigo": "AI_PRO_X", "nombre": "No permitida", "objetivo": "Perfil en solo lectura.",
-        "periodo_desde": "2026-01-01", "periodo_hasta": "2026-02-01", "perfil_id": perfil_id(client, "Procesos")})
+        "periodo_desde": "2026-01-01", "periodo_hasta": "2026-02-01", "perfil_id": perfil_id(client, "Procesos"),
+        "fases": FASES, "equipo": [{"usuario_id": usuario_id(client, "senior@folio.demo")}]})
     assert r.status_code == 403
 
     # El administrador lista las auditorías del perfil y cambia el acceso del junior
@@ -203,6 +217,83 @@ def test_niveles_por_perfil_y_por_auditoria(client):
     # Una excepción sobre una auditoría de un perfil no asignado se rechaza
     otra = {**datos, "accesos": [{"auditoria_id": pro["id"], "nivel": "ver"}]}
     assert client.put(f"/api/admin/usuarios/{junior['id']}", headers=gen, json=otra).status_code == 422
+
+
+def test_fases_ampliacion_y_equipo(client):
+    sen = token(client, "senior@folio.demo")
+    jun = token(client, "junior@folio.demo")
+    ti = perfil_id(client, "TI & SI")
+    # Pruebas anteriores dejaron al junior en "solo ver": se restablece a "editar"
+    gen = token(client, "general@folio.demo")
+    junior = next(u for u in client.get("/api/admin/usuarios", headers=gen).json() if u["email"] == "junior@folio.demo")
+    client.put(f"/api/admin/usuarios/{junior['id']}", headers=gen, json={
+        "nombre": junior["nombre"], "cargo": junior["cargo"], "telefono": "", "email": junior["email"],
+        "rol_id": junior["rol"]["id"], "activo": True, "perfiles": [{"perfil_id": ti, "nivel": "editar"}], "accesos": []})
+    base = {"nombre": "Auditoría de cronograma", "objetivo": "Probar fases y equipo.",
+            "periodo_desde": "2026-01-01", "periodo_hasta": "2026-06-30", "perfil_id": ti,
+            "equipo": [{"usuario_id": usuario_id(client, "senior@folio.demo"), "funcion": "lider"}]}
+
+    # Fases traslapadas o incompletas se rechazan
+    malas = [dict(FASES[0]), dict(FASES[1], inicio="2026-07-15"), dict(FASES[2])]
+    assert client.post("/api/auditorias", headers=sen, json={**base, "codigo": "AI_F0", "fases": malas}).status_code == 422
+    assert client.post("/api/auditorias", headers=sen, json={**base, "codigo": "AI_F0", "fases": FASES[:2]}).status_code == 422
+    # Un integrante sin el perfil se rechaza
+    ajeno = {**base, "codigo": "AI_F0", "fases": FASES,
+             "equipo": [{"usuario_id": usuario_id(client, "procesos@folio.demo")}]}
+    assert client.post("/api/auditorias", headers=sen, json=ajeno).status_code == 422
+
+    r = client.post("/api/auditorias", headers=sen, json={**base, "codigo": "AI_F1", "fases": FASES})
+    assert r.status_code == 201, r.text
+    aud = r.json()
+    assert [f["tipo"] for f in aud["fases"]] == ["planeacion", "ejecucion", "reporte", "seguimiento"]
+    assert aud["fases"][0]["dias_habiles"] == 10
+    funciones = {m["funcion"] for m in aud["equipo"]}
+    assert funciones == {"lider", "aprueba"}  # el Auditor General se agrega como aprobador
+
+    # Candidatos del perfil TI & SI: incluye al junior, excluye al de Procesos
+    nombres = {c["nombre"] for c in client.get(f"/api/auditorias/equipo/candidatos?perfil_id={ti}", headers=sen).json()}
+    assert "Julián Junior" in nombres and "Pedro Procesos" not in nombres
+
+    # El junior no puede ampliar; el senior sí, y la fase de reporte se corre
+    url = f"/api/auditorias/{aud['id']}/fases/ejecucion/ampliar"
+    assert client.post(url, headers=jun, json={"nuevo_fin": "2026-08-11", "motivo": "Evidencia entregada tarde."}).status_code == 403
+    assert client.post(url, headers=sen, json={"nuevo_fin": "2026-08-01", "motivo": "Antes del fin actual."}).status_code == 422
+    r = client.post(url, headers=sen, json={"nuevo_fin": "2026-08-11", "motivo": "Evidencia entregada tarde."})
+    assert r.status_code == 200, r.text
+    fases = {f["tipo"]: f for f in r.json()["fases"]}
+    assert fases["ejecucion"]["fin"] == "2026-08-11" and fases["ejecucion"]["fin_original"] == "2026-08-07"
+    assert fases["ejecucion"]["ampliaciones"][0]["dias_habiles"] == 2
+    assert fases["reporte"]["inicio"] == "2026-08-14" and fases["reporte"]["fin"] == "2026-08-25"
+
+    # Editar el equipo y generar el informe con las imágenes
+    r = client.put(f"/api/auditorias/{aud['id']}/equipo", headers=sen, json={"miembros": [
+        {"usuario_id": usuario_id(client, "senior@folio.demo"), "funcion": "lider"},
+        {"usuario_id": usuario_id(client, "junior@folio.demo"), "funcion": "ejecuta"}]})
+    assert r.status_code == 200 and len(r.json()["equipo"]) == 3
+    r = client.get(f"/api/auditorias/{aud['id']}/informe.docx", headers=sen)
+    assert r.status_code == 200 and r.content.count(b"word/media/") >= 2
+
+
+def test_foto_de_perfil(client):
+    from io import BytesIO
+    from PIL import Image
+    jun = token(client, "junior@folio.demo")
+    gen = token(client, "general@folio.demo")
+    png = BytesIO()
+    Image.new("RGB", (800, 600), "#336699").save(png, "PNG")
+
+    assert client.put("/api/auth/foto", headers=jun,
+                      files={"archivo": ("x.txt", b"no soy imagen", "text/plain")}).status_code == 415
+    assert client.put("/api/auth/foto", headers=jun,
+                      files={"archivo": ("falsa.png", b"no soy imagen", "image/png")}).status_code == 422
+    r = client.put("/api/auth/foto", headers=jun, files={"archivo": ("foto.png", png.getvalue(), "image/png")})
+    assert r.status_code == 200 and r.json()["tiene_foto"] is True
+    uid = r.json()["id"]
+    foto = client.get(f"/api/usuarios/{uid}/foto", headers=gen)
+    assert foto.status_code == 200 and Image.open(BytesIO(foto.content)).size == (400, 400)
+    assert client.get(f"/api/usuarios/{uid}/foto").status_code == 401
+    assert client.delete("/api/auth/foto", headers=jun).json()["tiene_foto"] is False
+    assert client.get(f"/api/usuarios/{uid}/foto", headers=gen).status_code == 404
 
 
 def test_bitacora_solo_con_permiso(client):

@@ -29,6 +29,9 @@ class Settings:
             if o.strip()
         ]
         self.max_login_attempts = int(os.getenv("MAX_LOGIN_ATTEMPTS", "3"))
+        # Carpeta de fotos de perfil (fuera de la carpeta web; se sirven por la API con autenticación)
+        self.fotos_dir = os.getenv("FOTOS_DIR", "./uploads/fotos")
+        self.foto_max_bytes = int(os.getenv("FOTO_MAX_BYTES", str(2 * 1024 * 1024)))
 
 
 settings = Settings()

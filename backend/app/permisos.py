@@ -10,6 +10,7 @@ CATALOGO: dict[str, dict[str, str]] = {
     "auditorias.crear": {"grupo": "Auditorías", "descripcion": "Crear auditorías en sus perfiles"},
     "auditorias.editar": {"grupo": "Auditorías", "descripcion": "Registrar y corregir alcances y hallazgos"},
     "auditorias.enviar_revision": {"grupo": "Auditorías", "descripcion": "Enviar una auditoría a revisión"},
+    "fases.ampliar": {"grupo": "Auditorías", "descripcion": "Ampliar las fases del cronograma y editar el equipo"},
     "revision.comentar": {"grupo": "Revisión", "descripcion": "Comentar campos de los hallazgos"},
     "revision.resolver": {"grupo": "Revisión", "descripcion": "Marcar comentarios como resueltos"},
     "revision.devolver": {"grupo": "Revisión", "descripcion": "Devolver una auditoría para corrección"},
@@ -32,12 +33,12 @@ ROLES_INICIALES = {
     ),
     "Auditor Senior": (
         "Registra y revisa las auditorías de sus perfiles.",
-        ["auditorias.ver", "auditorias.crear", "auditorias.editar", "auditorias.enviar_revision",
+        ["auditorias.ver", "auditorias.crear", "auditorias.editar", "auditorias.enviar_revision", "fases.ampliar",
          "revision.comentar", "revision.resolver", "revision.devolver", "informe.descargar"],
     ),
     "Auditor General": (
         "Revisa y aprueba las auditorías de todos los perfiles y administra la aplicación.",
-        ["auditorias.ver", "revision.comentar", "revision.resolver", "revision.devolver",
+        ["auditorias.ver", "fases.ampliar", "revision.comentar", "revision.resolver", "revision.devolver",
          "auditorias.aprobar", "perfiles.todos", "informe.descargar",
          "usuarios.administrar", "roles.administrar", "perfiles.administrar", "bitacora.ver"],
     ),
