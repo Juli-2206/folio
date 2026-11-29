@@ -83,7 +83,7 @@ def test_aislamiento_por_perfil(client):
     r = client.post("/api/auditorias", headers=junior, json={
         "codigo": "AI_X", "nombre": "No permitida", "objetivo": "Intento en otro perfil.",
         "periodo_desde": "2026-01-01", "periodo_hasta": "2026-02-01", "perfil_id": perfil_id(client, "Procesos"),
-        "fases": FASES, "equipo": [{"usuario_id": 1}]})
+        "fases": FASES, "equipo": [{"usuario_id": 1, "cargo": "Auditor Junior"}]})
     assert r.status_code == 403
 
 
@@ -93,7 +93,7 @@ def test_flujo_completo(client):
     r = client.post("/api/auditorias", headers=jun, json={
         "codigo": "AI_TEST_1_2027", "nombre": "Auditoría de prueba", "objetivo": "Probar el flujo completo de Folio.",
         "periodo_desde": "2026-01-01", "periodo_hasta": "2026-06-30", "perfil_id": perfil_id(client, "TI & SI"),
-        "fases": FASES, "equipo": [{"usuario_id": usuario_id(client, "junior@folio.demo"), "funcion": "ejecuta"}]})
+        "fases": FASES, "equipo": [{"usuario_id": usuario_id(client, "junior@folio.demo"), "cargo": "Auditor Junior"}]})
     assert r.status_code == 201, r.text
     aid = r.json()["id"]
 
@@ -144,6 +144,8 @@ def test_administracion_de_usuarios_roles_y_perfiles(client):
              "password_inicial": "corta"}
     assert client.post("/api/admin/usuarios", headers=gen, json=datos).status_code == 422
     datos["password_inicial"] = "Temporal2026#"
+    assert client.post("/api/admin/usuarios", headers=gen, json=datos).status_code == 422  # cargo "Analista" no existe
+    datos["cargo"] = "Auditor Junior"
     usuario = client.post("/api/admin/usuarios", headers=gen, json=datos).json()
     assert usuario["debe_cambiar_password"] is True
 
@@ -192,7 +194,7 @@ def test_niveles_por_perfil_y_por_auditoria(client):
     r = client.post("/api/auditorias", headers=sen, json={
         "codigo": "AI_PRO_X", "nombre": "No permitida", "objetivo": "Perfil en solo lectura.",
         "periodo_desde": "2026-01-01", "periodo_hasta": "2026-02-01", "perfil_id": perfil_id(client, "Procesos"),
-        "fases": FASES, "equipo": [{"usuario_id": usuario_id(client, "senior@folio.demo")}]})
+        "fases": FASES, "equipo": [{"usuario_id": usuario_id(client, "senior@folio.demo"), "cargo": "Auditor Senior"}]})
     assert r.status_code == 403
 
     # El administrador lista las auditorías del perfil y cambia el acceso del junior
@@ -231,7 +233,7 @@ def test_fases_ampliacion_y_equipo(client):
         "rol_id": junior["rol"]["id"], "activo": True, "perfiles": [{"perfil_id": ti, "nivel": "editar"}], "accesos": []})
     base = {"nombre": "Auditoría de cronograma", "objetivo": "Probar fases y equipo.",
             "periodo_desde": "2026-01-01", "periodo_hasta": "2026-06-30", "perfil_id": ti,
-            "equipo": [{"usuario_id": usuario_id(client, "senior@folio.demo"), "funcion": "lider"}]}
+            "equipo": [{"usuario_id": usuario_id(client, "senior@folio.demo"), "cargo": "Auditor Senior"}]}
 
     # Fases traslapadas o incompletas se rechazan
     malas = [dict(FASES[0]), dict(FASES[1], inicio="2026-07-15"), dict(FASES[2])]
@@ -239,7 +241,7 @@ def test_fases_ampliacion_y_equipo(client):
     assert client.post("/api/auditorias", headers=sen, json={**base, "codigo": "AI_F0", "fases": FASES[:2]}).status_code == 422
     # Un integrante sin el perfil se rechaza
     ajeno = {**base, "codigo": "AI_F0", "fases": FASES,
-             "equipo": [{"usuario_id": usuario_id(client, "procesos@folio.demo")}]}
+             "equipo": [{"usuario_id": usuario_id(client, "procesos@folio.demo"), "cargo": "Auditor Junior"}]}
     assert client.post("/api/auditorias", headers=sen, json=ajeno).status_code == 422
 
     r = client.post("/api/auditorias", headers=sen, json={**base, "codigo": "AI_F1", "fases": FASES})
@@ -247,8 +249,8 @@ def test_fases_ampliacion_y_equipo(client):
     aud = r.json()
     assert [f["tipo"] for f in aud["fases"]] == ["planeacion", "ejecucion", "reporte", "seguimiento"]
     assert aud["fases"][0]["dias_habiles"] == 10
-    funciones = {m["funcion"] for m in aud["equipo"]}
-    assert funciones == {"lider", "aprueba"}  # el Auditor General se agrega como aprobador
+    cargos = {m["cargo_texto"] for m in aud["equipo"]}
+    assert cargos == {"Auditor Senior de TI & SI", "Auditor General"}  # el Auditor General se agrega al crear
 
     # Candidatos del perfil TI & SI: incluye al junior, excluye al de Procesos
     nombres = {c["nombre"] for c in client.get(f"/api/auditorias/equipo/candidatos?perfil_id={ti}", headers=sen).json()}
@@ -267,11 +269,42 @@ def test_fases_ampliacion_y_equipo(client):
 
     # Editar el equipo y generar el informe con las imágenes
     r = client.put(f"/api/auditorias/{aud['id']}/equipo", headers=sen, json={"miembros": [
-        {"usuario_id": usuario_id(client, "senior@folio.demo"), "funcion": "lider"},
-        {"usuario_id": usuario_id(client, "junior@folio.demo"), "funcion": "ejecuta"}]})
-    assert r.status_code == 200 and len(r.json()["equipo"]) == 3
+        {"usuario_id": usuario_id(client, "senior@folio.demo"), "cargo": "Auditor Senior"},
+        {"usuario_id": usuario_id(client, "junior@folio.demo"), "cargo": "Auditor Junior"}]})
+    # Al editar se respeta el equipo tal cual (sin volver a agregar al Auditor General)
+    assert r.status_code == 200 and len(r.json()["equipo"]) == 2
+    assert {m["cargo"] for m in r.json()["equipo"]} == {"Auditor Senior", "Auditor Junior"}
+    assert client.put(f"/api/auditorias/{aud['id']}/equipo", headers=sen, json={"miembros": [
+        {"usuario_id": usuario_id(client, "senior@folio.demo"), "cargo": "Gerente"}]}).status_code == 422
     r = client.get(f"/api/auditorias/{aud['id']}/informe.docx", headers=sen)
     assert r.status_code == 200 and r.content.count(b"word/media/") >= 2
+
+
+def test_alcance_con_macrotemas(client):
+    jun = token(client, "junior@folio.demo")
+    aud = next(a for a in client.get("/api/auditorias", headers=jun).json() if a["codigo"] == "AI_TI_2_2027")
+    detalle = client.get(f"/api/auditorias/{aud['id']}", headers=jun).json()
+    fijo = detalle["aspectos_generales"]
+    assert fijo["titulo"].startswith("En la validación de aspectos generales")
+    assert any(detalle["nombre"] in i for i in fijo["items"])  # el nombre de la auditoría se inserta solo
+
+    # El junior tiene "solo ver" en AI_TI_2 desde el seed... salvo que otra prueba lo haya cambiado
+    sen = token(client, "senior@folio.demo")
+    url = f"/api/auditorias/{aud['id']}/macrotemas"
+    assert client.post(url, headers=sen, json={"titulo": "Gestión de accesos", "items": ["  "]}).status_code == 422
+    m1 = client.post(url, headers=sen, json={"titulo": "Gestión de accesos",
+                                             "items": ["Revisión de altas y bajas", "Revisión de privilegios"]}).json()
+    m2 = client.post(url, headers=sen, json={"titulo": "Vulnerabilidades", "items": ["Escaneo trimestral"]}).json()
+    orden = client.post(f"/api/auditorias/macrotemas/{m2['id']}/mover", headers=sen, json={"direccion": "subir"}).json()
+    assert [m["titulo"] for m in orden] == ["Vulnerabilidades", "Gestión de accesos"]
+    r = client.put(f"/api/auditorias/macrotemas/{m1['id']}", headers=sen,
+                   json={"titulo": "Gestión de accesos lógicos", "items": ["Revisión de altas y bajas"]})
+    assert r.status_code == 200 and r.json()["items"] == ["Revisión de altas y bajas"]
+    assert client.delete(f"/api/auditorias/macrotemas/{m2['id']}", headers=sen).status_code == 204
+    detalle = client.get(f"/api/auditorias/{aud['id']}", headers=sen).json()
+    assert [m["titulo"] for m in detalle["macrotemas"]] == ["Gestión de accesos lógicos"]
+    informe = client.get(f"/api/auditorias/{aud['id']}/informe.docx", headers=sen)
+    assert informe.status_code == 200
 
 
 def test_foto_de_perfil(client):

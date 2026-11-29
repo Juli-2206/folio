@@ -12,7 +12,8 @@ from docx.shared import Inches, Pt, RGBColor
 
 from .graficos import cronograma_png, equipo_png
 
-from .models import FUNCIONES, Auditoria
+from .models import Auditoria
+from .permisos import aspectos_generales, cargo_texto
 from .routers.fotos import ruta_foto
 
 AZUL = RGBColor(0x1F, 0x3A, 0x5F)
@@ -52,6 +53,15 @@ def generar_informe(auditoria: Auditoria) -> bytes:
     doc.add_paragraph(auditoria.objetivo)
 
     _titulo(doc, "Alcance", 2)
+    macrotemas = [(m.titulo, m.items) for m in auditoria.macrotemas]
+    fijo = aspectos_generales(auditoria.nombre)
+    for titulo, items in macrotemas + [(fijo["titulo"], fijo["items"])]:
+        p = doc.add_paragraph()
+        p.add_run("➢ " + titulo).bold = True
+        for item in items:
+            doc.add_paragraph(item, style="List Bullet 2")
+
+    _titulo(doc, "Papeles de trabajo", 2)
     for alcance in auditoria.alcances:
         doc.add_paragraph(f"{alcance.referencia} — {alcance.nombre}", style="List Bullet")
 
@@ -60,7 +70,7 @@ def generar_informe(auditoria: Auditoria) -> bytes:
         doc.add_picture(BytesIO(cronograma_png(auditoria.fases)), width=Inches(6.3))
     if auditoria.equipo:
         _titulo(doc, "Equipo auditor", 2)
-        miembros = [(m.usuario.nombre, m.usuario.cargo or FUNCIONES.get(m.funcion, ""), ruta_foto(m.usuario))
+        miembros = [(m.usuario.nombre, cargo_texto(m.cargo, auditoria.perfil.nombre), ruta_foto(m.usuario))
                     for m in auditoria.equipo]
         ancho = 6.3 if len(miembros) >= 3 else 2.3 * len(miembros)
         doc.add_picture(BytesIO(equipo_png(miembros)), width=Inches(ancho))

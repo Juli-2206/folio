@@ -8,7 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
-from .permisos import CATALOGO
+from .permisos import CARGOS, CATALOGO
 
 Nivel = Literal["alto", "medio", "bajo"]
 CampoHallazgo = Literal["titulo", "antecedente", "descripcion", "causas", "efectos", "planes"]
@@ -110,13 +110,20 @@ class AccesoIn(BaseModel):
 
 class UsuarioBase(BaseModel):
     nombre: str = Field(min_length=3, max_length=120)
-    cargo: str = Field("", max_length=120)
+    cargo: str = Field("", description="Auditor Junior, Auditor Senior, Auditor General o Jefe de Auditoría")
     telefono: str = Field("", max_length=30)
     email: EmailStr
     rol_id: int
     perfiles: list[AsignacionIn] = Field([], description="Perfiles asignados y su nivel por defecto")
     accesos: list[AccesoIn] = Field([], description="Excepciones por auditoría (distintas al nivel del perfil)")
     activo: bool = True
+
+    @field_validator("cargo")
+    @classmethod
+    def cargo_valido(cls, valor: str) -> str:
+        if valor and valor not in CARGOS:
+            raise ValueError(f"Cargo no válido. Opciones: {', '.join(CARGOS)}")
+        return valor
 
 
 class UsuarioCrear(UsuarioBase):
@@ -257,7 +264,7 @@ class AlcanceOut(AlcanceIn):
 
 # ---------- Fases y equipo ----------
 TipoFase = Literal["planeacion", "ejecucion", "reporte"]
-Funcion = Literal["lider", "ejecuta", "aprueba", "apoyo"]
+Cargo = Literal["Auditor Junior", "Auditor Senior", "Auditor General", "Jefe de Auditoría"]
 
 
 class FaseIn(BaseModel):
@@ -268,7 +275,7 @@ class FaseIn(BaseModel):
 
 class MiembroIn(BaseModel):
     usuario_id: int
-    funcion: Funcion = "ejecuta"
+    cargo: Cargo
 
 
 class EquipoIn(BaseModel):
@@ -314,9 +321,41 @@ class MiembroUsuarioOut(BaseModel):
 
 class MiembroOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-    funcion: str
-    funcion_nombre: str = ""
+    cargo: str
+    cargo_texto: str = ""  # "Auditor Senior de TI & SI"
     usuario: MiembroUsuarioOut
+
+
+class MacrotemaIn(BaseModel):
+    titulo: str = Field(min_length=3, max_length=300)
+    items: list[str] = Field(min_length=1, description="Alcances del macrotema, uno por viñeta")
+
+    @field_validator("items")
+    @classmethod
+    def items_limpios(cls, valor: list[str]) -> list[str]:
+        limpios = [i.strip() for i in valor if i.strip()]
+        if not limpios:
+            raise ValueError("Agregue al menos un alcance")
+        if any(len(i) > 1000 for i in limpios):
+            raise ValueError("Cada alcance debe tener máximo 1000 caracteres")
+        return limpios
+
+
+class MacrotemaOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    orden: int
+    titulo: str
+    items: list[str]
+
+
+class MacrotemaFijoOut(BaseModel):
+    titulo: str
+    items: list[str]
+
+
+class MoverIn(BaseModel):
+    direccion: Literal["subir", "bajar"]
 
 
 class CandidatoOut(MiembroUsuarioOut):
@@ -372,6 +411,8 @@ class AuditoriaOut(AuditoriaResumen):
     alcances: list[AlcanceOut]
     fases: list[FaseOut] = []
     equipo: list[MiembroOut] = []
+    macrotemas: list[MacrotemaOut] = []
+    aspectos_generales: MacrotemaFijoOut | None = None
     planes_total: int = 0
     proximo_vencimiento: date | None = None
     conteo_por_nivel: dict[str, int] = {}

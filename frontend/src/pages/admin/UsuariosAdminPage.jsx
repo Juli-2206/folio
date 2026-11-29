@@ -3,6 +3,7 @@ import { mensajeError } from "../../api/client";
 import { admin, perfilesActivos } from "../../api/folio";
 import { useAuth } from "../../context/AuthContext";
 import { useApi } from "../../hooks/useApi";
+import { CARGOS } from "../../utils/cargos";
 import FotoEditor from "../../components/FotoEditor";
 import FotoUsuario from "../../components/FotoUsuario";
 
@@ -163,7 +164,14 @@ export default function UsuariosAdminPage() {
             </label>
             <label>
               Cargo
-              <input name="cargo" value={form.cargo} onChange={cambiar} />
+              <select name="cargo" value={form.cargo} onChange={cambiar}>
+                <option value="">Sin cargo</option>
+                {CARGOS.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
             </label>
             <label>
               Teléfono

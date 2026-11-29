@@ -10,7 +10,8 @@ from sqlalchemy import select
 
 from .database import Base, SessionLocal, engine
 from .models import (
-    AccesoAuditoria, Alcance, Auditoria, FaseAuditoria, Hallazgo, MiembroEquipo, Perfil, PlanAccion, Rol, Usuario,
+    AccesoAuditoria, Alcance, Auditoria, FaseAuditoria, Hallazgo, MacrotemaAlcance, MiembroEquipo, Perfil, PlanAccion,
+    Rol, Usuario,
     UsuarioPerfil,
 )
 from .permisos import PERFILES_INICIALES, ROLES_INICIALES
@@ -18,11 +19,11 @@ from .security import hash_password
 
 # correo, nombre, cargo, rol, {perfil: nivel por defecto}
 USUARIOS = [
-    ("junior@folio.demo", "Julián Junior", "Auditor junior de TI & SI", "Auditor Junior", {"TI & SI": "editar"}),
-    ("senior@folio.demo", "Sara Senior", "Auditora senior de TI & SI", "Auditor Senior", {"TI & SI": "editar", "Procesos": "ver"}),
-    ("procesos@folio.demo", "Pedro Procesos", "Auditor junior", "Auditor Junior", {"Procesos": "editar"}),
-    ("centros@folio.demo", "Carla Centros", "Auditora senior", "Auditor Senior", {"Centros Operativos": "editar"}),
-    ("general@folio.demo", "Gloria General", "Auditora general", "Auditor General", {}),
+    ("junior@folio.demo", "Julián Junior", "Auditor Junior", "Auditor Junior", {"TI & SI": "editar"}),
+    ("senior@folio.demo", "Sara Senior", "Auditor Senior", "Auditor Senior", {"TI & SI": "editar", "Procesos": "ver"}),
+    ("procesos@folio.demo", "Pedro Procesos", "Auditor Junior", "Auditor Junior", {"Procesos": "editar"}),
+    ("centros@folio.demo", "Carla Centros", "Auditor Senior", "Auditor Senior", {"Centros Operativos": "editar"}),
+    ("general@folio.demo", "Gloria General", "Auditor General", "Auditor General", {}),
 ]
 
 
@@ -105,11 +106,19 @@ def main() -> None:
                 FaseAuditoria(tipo="seguimiento", orden=4),
             ]
         for auditoria in (ti, seguridad):
-            auditoria.equipo = [MiembroEquipo(usuario=u["senior@folio.demo"], funcion="lider"),
-                                MiembroEquipo(usuario=u["junior@folio.demo"], funcion="ejecuta"),
-                                MiembroEquipo(usuario=u["general@folio.demo"], funcion="aprueba")]
-        procesos.equipo = [MiembroEquipo(usuario=u["procesos@folio.demo"], funcion="lider"),
-                           MiembroEquipo(usuario=u["general@folio.demo"], funcion="aprueba")]
+            auditoria.equipo = [MiembroEquipo(usuario=u["senior@folio.demo"], cargo="Auditor Senior"),
+                                MiembroEquipo(usuario=u["junior@folio.demo"], cargo="Auditor Junior"),
+                                MiembroEquipo(usuario=u["general@folio.demo"], cargo="Auditor General")]
+        procesos.equipo = [MiembroEquipo(usuario=u["procesos@folio.demo"], cargo="Auditor Junior"),
+                           MiembroEquipo(usuario=u["general@folio.demo"], cargo="Auditor General")]
+        ti.macrotemas = [
+            MacrotemaAlcance(orden=1, titulo="Copias de respaldo", items=[
+                "Verificación de la ejecución de las copias de respaldo programadas.",
+                "Validación de las pruebas de restauración y su documentación."]),
+            MacrotemaAlcance(orden=2, titulo="Centro de datos", items=[
+                "Revisión de los controles de acceso físico.",
+                "Verificación de los controles ambientales y su monitoreo."]),
+        ]
         db.add_all([ti, procesos, seguridad])
         db.flush()
         usuarios["junior@folio.demo"].accesos = [AccesoAuditoria(auditoria_id=seguridad.id, nivel="ver")]

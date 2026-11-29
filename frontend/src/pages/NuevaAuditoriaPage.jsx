@@ -82,7 +82,7 @@ export default function NuevaAuditoriaPage() {
         periodo_desde: estado.periodo_desde,
         periodo_hasta: estado.periodo_hasta,
         fases: FASES.map(({ tipo }) => ({ tipo, ...estado.fases[tipo] })),
-        equipo: estado.equipo.map((m) => ({ usuario_id: m.usuario.id, funcion: m.funcion })),
+        equipo: estado.equipo.map((m) => ({ usuario_id: m.usuario.id, cargo: m.cargo })),
       });
       navegar(`/auditorias/${nueva.id}`, { replace: true });
     } catch (err) {

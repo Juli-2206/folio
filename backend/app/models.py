@@ -136,6 +136,9 @@ class Auditoria(Base):
     equipo: Mapped[list["MiembroEquipo"]] = relationship(
         back_populates="auditoria", cascade="all, delete-orphan", order_by="MiembroEquipo.id"
     )
+    macrotemas: Mapped[list["MacrotemaAlcance"]] = relationship(
+        back_populates="auditoria", cascade="all, delete-orphan", order_by="MacrotemaAlcance.orden"
+    )
 
 
 class Alcance(Base):
@@ -225,8 +228,6 @@ FASES = {  # tipo: (orden, nombre)
     "seguimiento": (4, "Seguimiento"),
 }
 
-FUNCIONES = {"lider": "Líder de la auditoría", "ejecuta": "Ejecuta las pruebas",
-             "aprueba": "Aprueba el informe", "apoyo": "Apoyo"}
 
 
 class FaseAuditoria(Base):
@@ -278,7 +279,21 @@ class MiembroEquipo(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     auditoria_id: Mapped[int] = mapped_column(ForeignKey("auditorias.id", ondelete="CASCADE"))
     usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
-    funcion: Mapped[str] = mapped_column(String(20), default="ejecuta")
+    cargo: Mapped[str] = mapped_column(String(40))  # Auditor Junior | Auditor Senior | Auditor General | Jefe de Auditoría
 
     auditoria: Mapped[Auditoria] = relationship(back_populates="equipo")
     usuario: Mapped[Usuario] = relationship(lazy="joined")
+
+
+class MacrotemaAlcance(Base):
+    """Título (macrotema) del alcance de la auditoría con sus alcances en viñetas."""
+
+    __tablename__ = "macrotemas_alcance"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    auditoria_id: Mapped[int] = mapped_column(ForeignKey("auditorias.id", ondelete="CASCADE"))
+    orden: Mapped[int] = mapped_column(Integer, default=0)
+    titulo: Mapped[str] = mapped_column(String(300))
+    items: Mapped[list[str]] = mapped_column(JSON, default=list)
+
+    auditoria: Mapped[Auditoria] = relationship(back_populates="macrotemas")

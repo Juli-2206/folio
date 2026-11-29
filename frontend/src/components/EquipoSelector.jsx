@@ -1,17 +1,11 @@
 import { useMemo, useState } from "react";
 import { candidatosEquipo } from "../api/folio";
 import { useApi } from "../hooks/useApi";
+import { CARGOS, cargoSugerido } from "../utils/cargos";
 import FotoUsuario from "./FotoUsuario";
 
-export const FUNCIONES = {
-  lider: "Líder de la auditoría",
-  ejecuta: "Ejecuta las pruebas",
-  aprueba: "Aprueba el informe",
-  apoyo: "Apoyo",
-};
-
 /**
- * Selección del equipo auditor. `miembros` es una lista de { usuario, funcion }.
+ * Selección del equipo auditor. `miembros` es una lista de { usuario, cargo }.
  * Solo se ofrecen los usuarios con acceso de edición al perfil de la auditoría.
  */
 export default function EquipoSelector({ perfilId, miembros, alCambiar }) {
@@ -32,12 +26,10 @@ export default function EquipoSelector({ perfilId, miembros, alCambiar }) {
   );
 
   const agregar = (usuario) => {
-    const funcion = miembros.length === 0 ? "lider" : usuario.rol.nombre.includes("General") ? "aprueba" : "ejecuta";
-    alCambiar([...miembros, { usuario, funcion }]);
+    alCambiar([...miembros, { usuario, cargo: cargoSugerido(usuario) }]);
     setBusqueda("");
   };
-  const cambiarFuncion = (id, funcion) =>
-    alCambiar(miembros.map((m) => (m.usuario.id === id ? { ...m, funcion } : m)));
+  const cambiarCargo = (id, cargo) => alCambiar(miembros.map((m) => (m.usuario.id === id ? { ...m, cargo } : m)));
   const quitar = (id) => alCambiar(miembros.filter((m) => m.usuario.id !== id));
 
   if (!perfilId) return <p className="sutil">Seleccione primero el perfil de la auditoría.</p>;
@@ -85,16 +77,14 @@ export default function EquipoSelector({ perfilId, miembros, alCambiar }) {
             <FotoUsuario usuario={m.usuario} tamano={48} />
             <div className="integrante-datos">
               <strong>{m.usuario.nombre}</strong>
-              <span className="sutil">
-                {m.usuario.cargo || "Sin cargo"} · {m.usuario.rol.nombre}
-              </span>
+              <span className="sutil">Rol en Folio: {m.usuario.rol.nombre}</span>
             </div>
             <label className="integrante-funcion">
-              Función en la auditoría
-              <select value={m.funcion} onChange={(e) => cambiarFuncion(m.usuario.id, e.target.value)}>
-                {Object.entries(FUNCIONES).map(([valor, texto]) => (
-                  <option key={valor} value={valor}>
-                    {texto}
+              Cargo en la auditoría
+              <select value={m.cargo} onChange={(e) => cambiarCargo(m.usuario.id, e.target.value)}>
+                {CARGOS.map((cargo) => (
+                  <option key={cargo} value={cargo}>
+                    {cargo}
                   </option>
                 ))}
               </select>
@@ -106,7 +96,8 @@ export default function EquipoSelector({ perfilId, miembros, alCambiar }) {
         ))}
       </div>
       <p className="sutil pequeno">
-        Si nadie tiene la función «Aprueba el informe», el Auditor General se agrega automáticamente como aprobador.
+        Al crear la auditoría, si nadie tiene el cargo Auditor General o Jefe de Auditoría, el Auditor General se
+        agrega automáticamente. Al editar el equipo se guarda exactamente como lo deje.
       </p>
     </div>
   );

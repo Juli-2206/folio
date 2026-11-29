@@ -40,6 +40,14 @@ export const editarEquipo = (auditoriaId, miembros) =>
 export const ampliarFase = (auditoriaId, tipo, datos) =>
   api.post(`/api/auditorias/${auditoriaId}/fases/${tipo}/ampliar`, datos).then((r) => r.data);
 
+// ---------- Alcance de la auditoría (macrotemas) ----------
+export const crearMacrotema = (auditoriaId, datos) =>
+  api.post(`/api/auditorias/${auditoriaId}/macrotemas`, datos).then((r) => r.data);
+export const editarMacrotema = (id, datos) => api.put(`/api/auditorias/macrotemas/${id}`, datos).then((r) => r.data);
+export const moverMacrotema = (id, direccion) =>
+  api.post(`/api/auditorias/macrotemas/${id}/mover`, { direccion }).then((r) => r.data);
+export const eliminarMacrotema = (id) => api.delete(`/api/auditorias/macrotemas/${id}`);
+
 // ---------- Fotos de perfil ----------
 const formFoto = (archivo) => {
   const datos = new FormData();

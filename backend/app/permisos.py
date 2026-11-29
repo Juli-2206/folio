@@ -49,3 +49,30 @@ PERFILES_INICIALES = {
     "Centros Operativos": "Auditorías a centros operativos.",
     "TI & SI": "Auditorías de tecnología y seguridad de la información.",
 }
+
+# Cargos del equipo auditor (los mismos nombres de los roles, más Jefe de Auditoría)
+CARGOS = ["Auditor Junior", "Auditor Senior", "Auditor General", "Jefe de Auditoría"]
+CARGOS_CON_PERFIL = {"Auditor Junior", "Auditor Senior"}  # se muestran como "Auditor Senior de TI & SI"
+CARGOS_APRUEBAN = {"Auditor General", "Jefe de Auditoría"}
+
+# Macrotema que siempre cierra el alcance de la auditoría. {auditoria} se reemplaza por su nombre.
+ASPECTOS_GENERALES = {
+    "titulo": "En la validación de aspectos generales, se tendrá en cuenta:",
+    "items": [
+        "Verificación al cumplimiento de las políticas, manuales y procedimientos.",
+        "Validación a la adecuada segregación de funciones.",
+        "Verificación de la adecuada salvaguarda de la información.",
+        "Revisión de indicadores que soportan los procesos relacionados con {auditoria}.",
+        "Validación de la existencia de riesgos y testeo controles en el proceso.",
+    ],
+}
+
+
+def cargo_texto(cargo: str, perfil: str) -> str:
+    """'Auditor Senior' + 'TI & SI' -> 'Auditor Senior de TI & SI'."""
+    return f"{cargo} de {perfil}" if cargo in CARGOS_CON_PERFIL else cargo
+
+
+def aspectos_generales(nombre_auditoria: str) -> dict:
+    return {"titulo": ASPECTOS_GENERALES["titulo"],
+            "items": [i.replace("{auditoria}", nombre_auditoria) for i in ASPECTOS_GENERALES["items"]]}

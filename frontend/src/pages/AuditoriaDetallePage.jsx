@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { mensajeError } from "../api/client";
 import { cambiarEstado, crearAlcance, descargarInforme, editarEquipo, obtenerAuditoria } from "../api/folio";
+import AlcanceAuditoria from "../components/AlcanceAuditoria";
 import AmpliarFaseModal from "../components/AmpliarFaseModal";
 import Cronograma from "../components/Cronograma";
 import EquipoAuditor from "../components/EquipoAuditor";
@@ -21,7 +22,9 @@ export default function AuditoriaDetallePage() {
   const [formHallazgo, setFormHallazgo] = useState(null); // id del alcance con formulario abierto
   const [aviso, setAviso] = useState("");
   const [ampliando, setAmpliando] = useState(false);
-  const [equipo, setEquipo] = useState(null); // edición del equipo: lista de { usuario, funcion }
+  const [equipo, setEquipo] = useState(null); // edición del equipo: lista de { usuario, cargo }
+  const [errorEquipo, setErrorEquipo] = useState("");
+  const [guardandoEquipo, setGuardandoEquipo] = useState(false);
 
   if (cargando && !auditoria) return <p>Cargando…</p>;
   if (error) return <p className="error">{error}</p>;
@@ -112,7 +115,13 @@ export default function AuditoriaDetallePage() {
           equipo={auditoria.equipo}
           accion={
             puedeAmpliar && (
-              <button className="secundario" onClick={() => setEquipo(auditoria.equipo.map((m) => ({ usuario: m.usuario, funcion: m.funcion })))}>
+              <button
+                className="secundario"
+                onClick={() => {
+                  setErrorEquipo("");
+                  setEquipo(auditoria.equipo.map((m) => ({ usuario: m.usuario, cargo: m.cargo })));
+                }}
+              >
                 Editar equipo
               </button>
             )
@@ -136,20 +145,29 @@ export default function AuditoriaDetallePage() {
           <div className="modal modal-ancho formulario" role="dialog" aria-label="Editar equipo" onClick={(e) => e.stopPropagation()}>
             <h2 className="sin-margen">Editar equipo auditor</h2>
             <EquipoSelector perfilId={auditoria.perfil.id} miembros={equipo} alCambiar={setEquipo} />
+            {errorEquipo && <p className="error sin-margen">{errorEquipo}</p>}
             <div className="acciones derecha">
               <button type="button" className="secundario" onClick={() => setEquipo(null)}>
                 Cancelar
               </button>
               <button
-                disabled={equipo.length === 0}
+                disabled={equipo.length === 0 || guardandoEquipo}
                 onClick={async () => {
-                  await ejecutar(
-                    editarEquipo(auditoria.id, equipo.map((m) => ({ usuario_id: m.usuario.id, funcion: m.funcion })))
-                  );
-                  setEquipo(null);
+                  // Si la API rechaza el cambio, el mensaje se muestra aquí y la ventana sigue abierta
+                  setErrorEquipo("");
+                  setGuardandoEquipo(true);
+                  try {
+                    await editarEquipo(auditoria.id, equipo.map((m) => ({ usuario_id: m.usuario.id, cargo: m.cargo })));
+                    setEquipo(null);
+                    await recargar();
+                  } catch (err) {
+                    setErrorEquipo(mensajeError(err));
+                  } finally {
+                    setGuardandoEquipo(false);
+                  }
                 }}
               >
-                Guardar equipo
+                {guardandoEquipo ? "Guardando…" : "Guardar equipo"}
               </button>
             </div>
           </div>
@@ -159,7 +177,9 @@ export default function AuditoriaDetallePage() {
       <h2>Objetivo</h2>
       <p>{auditoria.objetivo}</p>
 
-      <h2>Alcances (papeles de trabajo)</h2>
+      <AlcanceAuditoria auditoria={auditoria} editable={editable} alCambiar={recargar} />
+
+      <h2>Papeles de trabajo (AP.PT.Ax)</h2>
       {auditoria.alcances.map((a) => (
         <div key={a.id} className="tarjeta alcance">
           <div className="encabezado">

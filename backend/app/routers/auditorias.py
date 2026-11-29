@@ -8,11 +8,12 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..fechas import dias_habiles, sumar_habiles
 from ..models import (
-    FASES, FUNCIONES, Alcance, AmpliacionFase, Auditoria, Comentario, FaseAuditoria, Hallazgo, MiembroEquipo, Perfil,
-    PlanAccion, Usuario,
+    FASES, Alcance, AmpliacionFase, Auditoria, Comentario, FaseAuditoria, Hallazgo, MacrotemaAlcance, MiembroEquipo,
+    Perfil, PlanAccion, Usuario,
 )
+from ..permisos import CARGOS, CARGOS_APRUEBAN, aspectos_generales, cargo_texto
 from ..schemas import (
-    AmpliacionIn, CandidatoOut, EquipoIn, FaseOut, MiembroIn, MiembroOut,
+    AmpliacionIn, CandidatoOut, EquipoIn, FaseOut, MacrotemaFijoOut, MacrotemaIn, MacrotemaOut, MiembroIn, MiembroOut, MoverIn,
     AlcanceIn, AlcanceOut, AuditoriaIn, AuditoriaOut, AuditoriaResumen, ComentarioIn,
     ComentarioOut, HallazgoIn, HallazgoOut, HallazgoUpdate,
 )
@@ -65,7 +66,7 @@ def _equipo(auditoria: Auditoria) -> list[MiembroOut]:
     salida = []
     for miembro in auditoria.equipo:
         item = MiembroOut.model_validate(miembro)
-        item.funcion_nombre = FUNCIONES.get(miembro.funcion, miembro.funcion)
+        item.cargo_texto = cargo_texto(miembro.cargo, auditoria.perfil.nombre)
         salida.append(item)
     return salida
 
@@ -76,6 +77,7 @@ def _detalle(auditoria: Auditoria, usuario: Usuario) -> AuditoriaOut:
     planes = [p for a in auditoria.alcances for h in a.hallazgos for p in h.planes]
     salida.fases = _fases(auditoria, planes)
     salida.equipo = _equipo(auditoria)
+    salida.aspectos_generales = MacrotemaFijoOut(**aspectos_generales(auditoria.nombre))
     salida.planes_total = len(planes)
     futuros = sorted(p.fecha_compromiso for p in planes if p.fecha_compromiso >= date.today())
     salida.proximo_vencimiento = futuros[0] if futuros else None
@@ -124,7 +126,7 @@ def crear(datos: AuditoriaIn, request: Request, db: Session = Depends(get_db),
                       fin=fases[tipo].fin if tipo in fases else None)
         for tipo, (orden, _) in FASES.items()
     ]
-    auditoria.equipo = _validar_equipo(db, datos.equipo, perfil)
+    auditoria.equipo = _validar_equipo(db, datos.equipo, perfil, agregar_aprobador=True)
     db.add(auditoria)
     db.flush()
     registrar(db, request, usuario.email, "crear", "auditoria", auditoria.id, datos.codigo)
@@ -278,19 +280,22 @@ def _puede_integrar(usuario: Usuario, perfil_id: int) -> bool:
     return any(a.perfil_id == perfil_id and a.nivel == "editar" for a in usuario.asignaciones)
 
 
-def _validar_equipo(db: Session, miembros: list[MiembroIn], perfil: Perfil) -> list[MiembroEquipo]:
+def _validar_equipo(db: Session, miembros: list[MiembroIn], perfil: Perfil,
+                    agregar_aprobador: bool = False) -> list[MiembroEquipo]:
     usuarios = {u.id: u for u in db.scalars(select(Usuario).where(Usuario.id.in_([m.usuario_id for m in miembros])))}
     for m in miembros:
         u = usuarios.get(m.usuario_id)
         if u is None or not u.activo or not _puede_integrar(u, perfil.id):
             raise HTTPException(status_code=422,
                                 detail=f"El usuario {m.usuario_id} no existe, está inactivo o no tiene el perfil {perfil.nombre}")
-    equipo = [MiembroEquipo(usuario_id=m.usuario_id, funcion=m.funcion) for m in miembros]
-    # El Auditor General (quien aprueba) se agrega automáticamente si no está
-    if not any(m.funcion == "aprueba" for m in miembros):
+    equipo = [MiembroEquipo(usuario_id=m.usuario_id, cargo=m.cargo) for m in miembros]
+    # Al crear la auditoría, si nadie aprueba se agrega el Auditor General. Al editar el
+    # equipo se respeta exactamente lo que el usuario dejó.
+    if agregar_aprobador and not any(m.cargo in CARGOS_APRUEBAN for m in miembros):
         for u in db.scalars(select(Usuario).where(Usuario.activo.is_(True)).order_by(Usuario.id)):
             if u.tiene("auditorias.aprobar") and u.id not in usuarios:
-                equipo.append(MiembroEquipo(usuario_id=u.id, funcion="aprueba"))
+                cargo = u.cargo if u.cargo in CARGOS_APRUEBAN else "Auditor General"
+                equipo.append(MiembroEquipo(usuario_id=u.id, cargo=cargo))
                 break
     return equipo
 
@@ -318,10 +323,72 @@ def editar_equipo(auditoria_id: int, datos: EquipoIn, request: Request, db: Sess
     db.flush()
     auditoria.equipo = nuevo
     registrar(db, request, usuario.email, "editar_equipo", "auditoria", auditoria.id,
-              ", ".join(f"{m.usuario_id}:{m.funcion}" for m in nuevo))
+              ", ".join(f"{m.usuario_id}:{m.cargo}" for m in nuevo))
     db.commit()
     db.refresh(auditoria)
     return _detalle(auditoria, usuario)
+
+
+# ---------- alcance de la auditoría (macrotemas) ----------
+def _macrotema(db: Session, macrotema_id: int, usuario: Usuario) -> MacrotemaAlcance:
+    macrotema = db.get(MacrotemaAlcance, macrotema_id)
+    if macrotema is None:
+        raise HTTPException(status_code=404, detail="Macrotema no encontrado")
+    verificar_acceso(usuario, macrotema.auditoria, editar=True)
+    _editable(macrotema.auditoria)
+    return macrotema
+
+
+@router.post("/{auditoria_id}/macrotemas", response_model=MacrotemaOut, status_code=201, tags=["Alcance"],
+             summary="Agregar un macrotema con sus alcances")
+def crear_macrotema(auditoria_id: int, datos: MacrotemaIn, request: Request, db: Session = Depends(get_db),
+                    usuario: Usuario = Depends(require_permiso("auditorias.editar"))):
+    auditoria = _auditoria(db, auditoria_id, usuario, editar=True)
+    _editable(auditoria)
+    orden = max((m.orden for m in auditoria.macrotemas), default=0) + 1
+    macrotema = MacrotemaAlcance(auditoria_id=auditoria.id, orden=orden, **datos.model_dump())
+    db.add(macrotema)
+    db.flush()
+    registrar(db, request, usuario.email, "crear", "macrotema", macrotema.id, datos.titulo)
+    db.commit()
+    db.refresh(macrotema)
+    return macrotema
+
+
+@router.put("/macrotemas/{macrotema_id}", response_model=MacrotemaOut, tags=["Alcance"], summary="Editar un macrotema")
+def editar_macrotema(macrotema_id: int, datos: MacrotemaIn, request: Request, db: Session = Depends(get_db),
+                     usuario: Usuario = Depends(require_permiso("auditorias.editar"))):
+    macrotema = _macrotema(db, macrotema_id, usuario)
+    macrotema.titulo, macrotema.items = datos.titulo, datos.items
+    registrar(db, request, usuario.email, "editar", "macrotema", macrotema.id, datos.titulo)
+    db.commit()
+    db.refresh(macrotema)
+    return macrotema
+
+
+@router.post("/macrotemas/{macrotema_id}/mover", response_model=list[MacrotemaOut], tags=["Alcance"],
+             summary="Subir o bajar un macrotema")
+def mover_macrotema(macrotema_id: int, datos: MoverIn, db: Session = Depends(get_db),
+                    usuario: Usuario = Depends(require_permiso("auditorias.editar"))):
+    macrotema = _macrotema(db, macrotema_id, usuario)
+    lista = list(macrotema.auditoria.macrotemas)
+    i = lista.index(macrotema)
+    j = i - 1 if datos.direccion == "subir" else i + 1
+    if 0 <= j < len(lista):
+        lista[i], lista[j] = lista[j], lista[i]
+        for orden, m in enumerate(lista, start=1):
+            m.orden = orden
+        db.commit()
+    return sorted(macrotema.auditoria.macrotemas, key=lambda m: m.orden)
+
+
+@router.delete("/macrotemas/{macrotema_id}", status_code=204, tags=["Alcance"], summary="Eliminar un macrotema")
+def eliminar_macrotema(macrotema_id: int, request: Request, db: Session = Depends(get_db),
+                       usuario: Usuario = Depends(require_permiso("auditorias.editar"))):
+    macrotema = _macrotema(db, macrotema_id, usuario)
+    registrar(db, request, usuario.email, "eliminar", "macrotema", macrotema.id, macrotema.titulo)
+    db.delete(macrotema)
+    db.commit()
 
 
 # ---------- cronograma ----------

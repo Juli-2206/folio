@@ -18,15 +18,14 @@ export default function EquipoAuditor({ equipo, accion }) {
               <div className="miembro-cuerpo">
                 <FotoUsuario usuario={m.usuario} tamano={88} className="miembro-foto" />
                 <h3>{m.usuario.nombre}</h3>
-                <p className="sutil sin-margen">{m.usuario.cargo || m.usuario.rol.nombre}</p>
-                <span className={`chip-funcion ${m.funcion === "lider" ? "lider" : ""}`}>{m.funcion_nombre}</span>
+                <span className={`chip-funcion ${m.cargo === "Auditor Senior" ? "lider" : ""}`}>{m.cargo_texto}</span>
               </div>
             </article>
           ))}
         </div>
       )}
       <p className="sutil pequeno">
-        La foto, el nombre y el cargo se toman del perfil de cada usuario. Sin foto, se muestran sus iniciales.
+        La foto y el nombre se toman del perfil de cada usuario; el cargo es el asignado en esta auditoría. Sin foto, se muestran sus iniciales.
       </p>
     </section>
   );

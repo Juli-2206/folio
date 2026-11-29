@@ -27,9 +27,10 @@ su contraseña, y luego use **Try it out** en cualquier operación.
 tags_metadata = [
     {"name": "Autenticación", "description": "Inicio y cierre de sesión con JWT."},
     {"name": "Auditorías", "description": "Creación y consulta de auditorías."},
+    {"name": "Alcance", "description": "Macrotemas del alcance de la auditoría; el de aspectos generales se agrega siempre al final."},
     {"name": "Alcances", "description": "Papeles de trabajo (AP.PT.Ax) de cada auditoría."},
     {"name": "Cronograma", "description": "Fases de la auditoría y sus ampliaciones."},
-    {"name": "Equipo auditor", "description": "Integrantes de la auditoría y su función."},
+    {"name": "Equipo auditor", "description": "Integrantes de la auditoría y su cargo en ella."},
     {"name": "Fotos de perfil", "description": "Fotos opcionales de los usuarios (JPG, PNG o WEBP, máx. 2 MB)."},
     {"name": "Hallazgos", "description": "Hallazgos con antecedente, descripción, causas, efectos y planes."},
     {"name": "Revisión", "description": "Comentarios del auditor senior o general sobre cada campo."},
