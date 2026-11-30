@@ -14,7 +14,7 @@ from ..models import (
 from ..permisos import CARGOS, CARGOS_APRUEBAN, aspectos_generales, cargo_texto
 from ..schemas import (
     AmpliacionIn, CandidatoOut, EquipoIn, FaseOut, MacrotemaFijoOut, MacrotemaIn, MacrotemaOut, MiembroIn, MiembroOut, MoverIn,
-    AuditoriaIn, AuditoriaOut, AuditoriaResumen, ComentarioIn,
+    AprobacionAuditadosIn, AuditoriaIn, AuditoriaOut, AuditoriaResumen, ComentarioIn,
     ComentarioOut, HallazgoIn, HallazgoOut, HallazgoUpdate,
 )
 from ..informe import generar_informe
@@ -31,6 +31,13 @@ def _auditoria(db: Session, auditoria_id: int, usuario: Usuario, editar: bool = 
         raise HTTPException(status_code=404, detail="Auditoría no encontrada")
     verificar_acceso(usuario, auditoria, editar)  # perfil + nivel (editar / ver) del usuario
     return auditoria
+
+
+def hallazgos_editables(auditoria: Auditoria) -> None:
+    """Los hallazgos se pueden editar hasta que los auditados aprueban la versión final del informe."""
+    if auditoria.aprobacion_auditados is not None:
+        raise HTTPException(status_code=409, detail="Los auditados ya aprobaron el informe final; "
+                                                    "los hallazgos no se pueden modificar")
 
 
 def _editable(auditoria: Auditoria) -> None:
@@ -84,6 +91,7 @@ def _detalle(auditoria: Auditoria, usuario: Usuario) -> AuditoriaOut:
     hallazgos = [h for a in auditoria.alcances for h in a.hallazgos]
     salida.conteo_por_nivel = {n: sum(1 for h in hallazgos if h.nivel_riesgo == n) for n in ("alto", "medio", "bajo")}
     salida.comentarios_abiertos = sum(1 for h in hallazgos for c in h.comentarios if not c.resuelto)
+    salida.hallazgos_editables = auditoria.aprobacion_auditados is None
     return salida
 
 
@@ -150,7 +158,10 @@ def crear_hallazgo(alcance_id: int, datos: HallazgoIn, request: Request, db: Ses
     if alcance is None:
         raise HTTPException(status_code=404, detail="Alcance no encontrado")
     verificar_acceso(usuario, alcance.auditoria, editar=True)
-    _editable(alcance.auditoria)
+    hallazgos_editables(alcance.auditoria)
+    if alcance.estado == "cerrado":
+        raise HTTPException(status_code=409, detail="El papel de trabajo está cerrado; los hallazgos nacen "
+                                                    "mientras el papel está abierto")
     hallazgo = Hallazgo(alcance_id=alcance.id, **datos.model_dump(exclude={"planes"}))
     hallazgo.planes = [PlanAccion(**p.model_dump()) for p in datos.planes]
     db.add(hallazgo)
@@ -166,16 +177,35 @@ def crear_hallazgo(alcance_id: int, datos: HallazgoIn, request: Request, db: Ses
 def actualizar_hallazgo(hallazgo_id: int, datos: HallazgoUpdate, request: Request, db: Session = Depends(get_db),
                         usuario: Usuario = Depends(require_permiso("auditorias.editar"))):
     hallazgo = _hallazgo(db, hallazgo_id, usuario)
-    _editable(hallazgo.alcance.auditoria)
+    hallazgos_editables(hallazgo.alcance.auditoria)
     cambios = []
-    for campo, valor in datos.model_dump().items():
+    for campo, valor in datos.model_dump(exclude={"planes"}).items():
         if getattr(hallazgo, campo) != valor:
             cambios.append(campo)
             setattr(hallazgo, campo, valor)
+    nuevos = [p.model_dump() for p in datos.planes]
+    actuales = [{"accion": p.accion, "responsable": p.responsable, "fecha_compromiso": p.fecha_compromiso}
+                for p in hallazgo.planes]
+    if nuevos != actuales:
+        cambios.append("planes")
+        hallazgo.planes.clear()
+        db.flush()
+        hallazgo.planes = [PlanAccion(**p) for p in nuevos]
     registrar(db, request, usuario.email, "editar", "hallazgo", hallazgo.id, "campos: " + ", ".join(cambios))
     db.commit()
     db.refresh(hallazgo)
     return hallazgo
+
+
+@router.delete("/hallazgos/{hallazgo_id}", status_code=204, tags=["Hallazgos"], summary="Eliminar un hallazgo")
+def eliminar_hallazgo(hallazgo_id: int, request: Request, db: Session = Depends(get_db),
+                      usuario: Usuario = Depends(require_permiso("auditorias.editar"))):
+    hallazgo = _hallazgo(db, hallazgo_id, usuario)
+    hallazgos_editables(hallazgo.alcance.auditoria)
+    registrar(db, request, usuario.email, "eliminar", "hallazgo", hallazgo.id, hallazgo.titulo)
+    db.delete(hallazgo)
+    db.commit()
+    return Response(status_code=204)
 
 
 # ---------- revisión ----------
@@ -250,6 +280,28 @@ def aprobar(auditoria_id: int, request: Request, db: Session = Depends(get_db),
         raise HTTPException(status_code=409, detail=f"Hay {abiertos} comentarios de revisión sin resolver")
     auditoria.estado = "aprobada"
     registrar(db, request, usuario.email, "aprobar", "auditoria", auditoria.id)
+    db.commit()
+    return _detalle(auditoria, usuario)
+
+
+@router.post("/{auditoria_id}/aprobacion-auditados", response_model=AuditoriaOut, tags=["Flujo de aprobación"],
+             summary="Registrar la fecha en que los auditados aprobaron el informe final (bloquea los hallazgos)")
+def aprobacion_auditados(auditoria_id: int, datos: AprobacionAuditadosIn, request: Request,
+                         db: Session = Depends(get_db),
+                         usuario: Usuario = Depends(require_permiso("informe.aprobacion_auditados"))):
+    auditoria = _auditoria(db, auditoria_id, usuario, editar=True)
+    if auditoria.estado != "aprobada":
+        raise HTTPException(status_code=409, detail="Primero se debe aprobar internamente la versión final del informe")
+    if auditoria.aprobacion_auditados is not None:
+        raise HTTPException(status_code=409, detail="La aprobación de los auditados ya está registrada")
+    if datos.fecha > date.today():
+        raise HTTPException(status_code=422, detail="La fecha de aprobación no puede ser futura")
+    fases = [f.inicio for f in auditoria.fases if f.inicio]
+    if fases and datos.fecha < min(fases):
+        raise HTTPException(status_code=422, detail="La fecha de aprobación es anterior al inicio de la auditoría")
+    auditoria.aprobacion_auditados = datos.fecha
+    auditoria.aprobacion_registrada_por = usuario.id
+    registrar(db, request, usuario.email, "aprobacion_auditados", "auditoria", auditoria.id, datos.fecha.isoformat())
     db.commit()
     return _detalle(auditoria, usuario)
 

@@ -1,0 +1,3 @@
+// AP.PT.A3 -> "3": los hallazgos del papel se numeran 3.1, 3.2...
+export const numeroPapel = (referencia) => referencia.split("A").pop();
+export const numeroHallazgo = (referencia, indice) => `${numeroPapel(referencia)}.${indice + 1}`;

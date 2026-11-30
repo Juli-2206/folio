@@ -68,10 +68,11 @@ def pendientes_cierre(papel: Alcance) -> list[str]:
         faltan.append("Riesgos")
     if not papel.objetivos:
         faltan.append("Objetivo de la prueba sustantiva")
-    for campo, texto in (("detalle_prueba", "Detalle de la prueba"), ("trabajo_realizado", "Trabajo realizado"),
-                         ("conclusiones", "Conclusiones")):
+    for campo, texto in (("detalle_prueba", "Detalle de la prueba"), ("trabajo_realizado", "Trabajo realizado")):
         if not getattr(papel, campo):
             faltan.append(texto)
+    if not papel.conclusiones and not papel.hallazgos:
+        faltan.append("Conclusiones (texto o hallazgos)")
     return faltan
 
 
@@ -97,6 +98,8 @@ def salida(papel: Alcance, usuario: Usuario) -> PapelOut:
                     and papel.estado == "abierto" and papel.auditoria.estado != "aprobada")
     out.fecha_auditoria = fecha_auditoria(papel.auditoria)
     out.pendientes_cierre = pendientes_cierre(papel)
+    out.hallazgos_editables = (out.acceso == "editar" and usuario.tiene("auditorias.editar")
+                               and papel.auditoria.aprobacion_auditados is None)
     return out
 
 

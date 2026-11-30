@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { mensajeError } from "../api/client";
-import { comentar, resolverComentario } from "../api/folio";
+import { comentar, eliminarHallazgo, resolverComentario } from "../api/folio";
 import { useAuth } from "../context/AuthContext";
 import { NivelBadge } from "./EstadoBadge";
+import HallazgoForm from "./HallazgoForm";
 
 const ETIQUETAS = {
   titulo: "Título",
@@ -13,8 +14,9 @@ const ETIQUETAS = {
   planes: "Planes de acción",
 };
 
-export default function HallazgoCard({ hallazgo, numero, estadoAuditoria, soloLectura, alCambiar }) {
+export default function HallazgoCard({ hallazgo, numero, estadoAuditoria, soloLectura, editable = false, alCambiar }) {
   const { puede } = useAuth();
+  const [editando, setEditando] = useState(false);
   const [campo, setCampo] = useState("descripcion");
   const [texto, setTexto] = useState("");
   const [error, setError] = useState("");
@@ -39,14 +41,51 @@ export default function HallazgoCard({ hallazgo, numero, estadoAuditoria, soloLe
     alCambiar();
   }
 
+  if (editando) {
+    return (
+      <HallazgoForm
+        hallazgo={hallazgo}
+        alGuardar={() => {
+          setEditando(false);
+          alCambiar();
+        }}
+        alCancelar={() => setEditando(false)}
+      />
+    );
+  }
+
   return (
     <article className="hallazgo">
       <header>
         <h4>
           {numero} {hallazgo.titulo}
         </h4>
-        <NivelBadge nivel={hallazgo.nivel_riesgo} />
+        <div className="acciones">
+          <NivelBadge nivel={hallazgo.nivel_riesgo} />
+          {editable && (
+            <>
+              <button className="enlace" onClick={() => setEditando(true)}>
+                Editar
+              </button>
+              <button
+                className="enlace peligro"
+                onClick={async () => {
+                  if (!window.confirm(`¿Eliminar el hallazgo "${hallazgo.titulo}"?`)) return;
+                  try {
+                    await eliminarHallazgo(hallazgo.id);
+                    alCambiar();
+                  } catch (err) {
+                    setError(mensajeError(err));
+                  }
+                }}
+              >
+                Eliminar
+              </button>
+            </>
+          )}
+        </div>
       </header>
+      {error && !puedeComentar && <p className="error">{error}</p>}
       <dl>
         {["antecedente", "descripcion", "causas", "efectos"].map((c) => (
           <div key={c}>

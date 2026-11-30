@@ -125,6 +125,10 @@ class Auditoria(Base):
     estado: Mapped[str] = mapped_column(String(20), default="borrador")
     creado_por: Mapped[int] = mapped_column(ForeignKey("usuarios.id"))
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora)
+    # Aprobación de la versión final del informe por parte de los auditados (llega por correo).
+    # Mientras no se registre, los hallazgos y sus planes de acción se pueden editar.
+    aprobacion_auditados: Mapped[date | None] = mapped_column(Date, nullable=True)
+    aprobacion_registrada_por: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
 
     perfil: Mapped[Perfil] = relationship(lazy="joined")
     alcances: Mapped[list["Alcance"]] = relationship(

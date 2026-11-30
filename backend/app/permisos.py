@@ -19,6 +19,8 @@ CATALOGO: dict[str, dict[str, str]] = {
     "informe.descargar": {"grupo": "Documentos", "descripcion": "Descargar el informe y los papeles de trabajo en Word"},
     "papeles.cerrar": {"grupo": "Documentos", "descripcion": "Cerrar los papeles de trabajo al final de la auditoría"},
     "papeles.reabrir": {"grupo": "Documentos", "descripcion": "Reabrir un papel de trabajo cerrado (con motivo)"},
+    "informe.aprobacion_auditados": {"grupo": "Documentos",
+                                     "descripcion": "Registrar la fecha en que los auditados aprobaron el informe final"},
     "usuarios.administrar": {"grupo": "Administración", "descripcion": "Crear y editar usuarios, restablecer contraseñas"},
     "roles.administrar": {"grupo": "Administración", "descripcion": "Crear y editar roles y sus permisos"},
     "perfiles.administrar": {"grupo": "Administración", "descripcion": "Crear y editar perfiles"},
@@ -36,12 +38,14 @@ ROLES_INICIALES = {
     "Auditor Senior": (
         "Registra y revisa las auditorías de sus perfiles.",
         ["auditorias.ver", "auditorias.crear", "auditorias.editar", "auditorias.enviar_revision", "fases.ampliar",
-         "revision.comentar", "revision.resolver", "revision.devolver", "informe.descargar", "papeles.cerrar"],
+         "revision.comentar", "revision.resolver", "revision.devolver", "informe.descargar", "papeles.cerrar",
+         "informe.aprobacion_auditados"],
     ),
     "Auditor General": (
         "Revisa y aprueba las auditorías de todos los perfiles y administra la aplicación.",
         ["auditorias.ver", "fases.ampliar", "revision.comentar", "revision.resolver", "revision.devolver",
          "auditorias.aprobar", "perfiles.todos", "informe.descargar", "papeles.cerrar", "papeles.reabrir",
+         "informe.aprobacion_auditados",
          "usuarios.administrar", "roles.administrar", "perfiles.administrar", "bitacora.ver"],
     ),
 }

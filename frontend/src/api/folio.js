@@ -39,6 +39,9 @@ export const crearHallazgo = (alcanceId, datos) =>
   api.post(`/api/auditorias/alcances/${alcanceId}/hallazgos`, datos).then((r) => r.data);
 export const actualizarHallazgo = (id, datos) =>
   api.put(`/api/auditorias/hallazgos/${id}`, datos).then((r) => r.data);
+export const eliminarHallazgo = (id) => api.delete(`/api/auditorias/hallazgos/${id}`);
+export const registrarAprobacionAuditados = (auditoriaId, fecha) =>
+  api.post(`/api/auditorias/${auditoriaId}/aprobacion-auditados`, { fecha }).then((r) => r.data);
 
 export const comentar = (hallazgoId, datos) =>
   api.post(`/api/auditorias/hallazgos/${hallazgoId}/comentarios`, datos).then((r) => r.data);

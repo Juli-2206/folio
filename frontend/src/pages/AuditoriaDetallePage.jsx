@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { mensajeError } from "../api/client";
-import { cambiarEstado, descargarInforme, editarEquipo, obtenerAuditoria } from "../api/folio";
+import { cambiarEstado, descargarInforme, editarEquipo, obtenerAuditoria, registrarAprobacionAuditados } from "../api/folio";
+import { numeroHallazgo } from "../utils/papeles";
 import AlcanceAuditoria from "../components/AlcanceAuditoria";
 import AmpliarFaseModal from "../components/AmpliarFaseModal";
 import Cronograma from "../components/Cronograma";
@@ -9,7 +10,6 @@ import EquipoAuditor from "../components/EquipoAuditor";
 import EquipoSelector from "../components/EquipoSelector";
 import EstadoBadge from "../components/EstadoBadge";
 import HallazgoCard from "../components/HallazgoCard";
-import HallazgoForm from "../components/HallazgoForm";
 import PapelesTrabajo from "../components/PapelesTrabajo";
 import { useAuth } from "../context/AuthContext";
 import { useApi } from "../hooks/useApi";
@@ -19,7 +19,7 @@ export default function AuditoriaDetallePage() {
   const { puede } = useAuth();
   const { datos: auditoria, cargando, error, recargar } = useApi(() => obtenerAuditoria(id), [id]);
 
-  const [formHallazgo, setFormHallazgo] = useState(null); // id del alcance con formulario abierto
+  const [fechaAprobacion, setFechaAprobacion] = useState("");
   const [aviso, setAviso] = useState("");
   const [ampliando, setAmpliando] = useState(false);
   const [equipo, setEquipo] = useState(null); // edición del equipo: lista de { usuario, cargo }
@@ -32,7 +32,6 @@ export default function AuditoriaDetallePage() {
   const lectura = auditoria.acceso !== "editar"; // acceso "solo ver" a esta auditoría
   const editable = auditoria.estado === "borrador" && puede("auditorias.editar") && !lectura;
   const puedeAmpliar = puede("fases.ampliar") && !lectura && auditoria.estado !== "aprobada";
-  let contador = 0;
 
   async function ejecutar(promesa) {
     setAviso("");
@@ -179,45 +178,70 @@ export default function AuditoriaDetallePage() {
       />
 
       <h2>Hallazgos y planes de acción</h2>
-      <p className="sutil pequeno">Por ahora se registran por papel de trabajo; en la siguiente etapa tendrán su propio módulo.</p>
+      <p className="sutil pequeno">
+        Se registran en las conclusiones de cada papel de trabajo y se pueden corregir hasta que los auditados aprueben el
+        informe final.
+      </p>
       {auditoria.alcances.map((a) => (
         <div key={a.id} className="tarjeta alcance">
           <div className="encabezado">
             <h3>
               {a.referencia} · {a.nombre}
             </h3>
-            {editable && formHallazgo !== a.id && (
-              <button className="secundario" onClick={() => setFormHallazgo(a.id)}>
-                + Hallazgo
-              </button>
-            )}
+            <Link to={`/auditorias/${auditoria.id}/papeles/${a.id}`}>Ir al papel de trabajo →</Link>
           </div>
           {a.hallazgos.length === 0 && <p className="sutil">Sin hallazgos en este papel de trabajo.</p>}
-          {a.hallazgos.map((h) => {
-            contador += 1;
-            return (
-              <HallazgoCard
-                key={h.id}
-                hallazgo={h}
-                numero={`2.${contador}`}
-                estadoAuditoria={auditoria.estado}
-                soloLectura={lectura}
-                alCambiar={recargar}
-              />
-            );
-          })}
-          {formHallazgo === a.id && (
-            <HallazgoForm
-              alcanceId={a.id}
-              alGuardar={() => {
-                setFormHallazgo(null);
-                recargar();
-              }}
-              alCancelar={() => setFormHallazgo(null)}
+          {a.hallazgos.map((h, i) => (
+            <HallazgoCard
+              key={h.id}
+              hallazgo={h}
+              numero={numeroHallazgo(a.referencia, i)}
+              estadoAuditoria={auditoria.estado}
+              soloLectura={lectura}
+              editable={auditoria.hallazgos_editables && puede("auditorias.editar") && !lectura}
+              alCambiar={recargar}
             />
-          )}
+          ))}
         </div>
       ))}
+
+      <div className="tarjeta seccion">
+        <h2 className="sin-margen">Aprobación de los auditados</h2>
+        {auditoria.aprobacion_auditados ? (
+          <p className="sin-margen">
+            Los auditados aprobaron la versión final del informe el <strong>{auditoria.aprobacion_auditados}</strong> (por
+            correo). Desde entonces los hallazgos y sus planes de acción no se pueden modificar.
+          </p>
+        ) : auditoria.estado !== "aprobada" ? (
+          <p className="sutil sin-margen">
+            Cuando el Auditor General apruebe la versión final y los auditados la aprueben por correo, aquí se registra la fecha.
+          </p>
+        ) : puede("informe.aprobacion_auditados") && !lectura ? (
+          <form
+            className="fila"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (window.confirm("Al registrar la aprobación, los hallazgos quedan bloqueados. ¿Continuar?")) {
+                await ejecutar(registrarAprobacionAuditados(auditoria.id, fechaAprobacion));
+              }
+            }}
+          >
+            <label>
+              Fecha del correo de aprobación
+              <input
+                type="date"
+                value={fechaAprobacion}
+                max={new Date().toISOString().slice(0, 10)}
+                onChange={(e) => setFechaAprobacion(e.target.value)}
+                required
+              />
+            </label>
+            <button>Registrar aprobación</button>
+          </form>
+        ) : (
+          <p className="sutil sin-margen">Pendiente de registrar la fecha en que los auditados aprobaron el informe final.</p>
+        )}
+      </div>
 
     </section>
   );

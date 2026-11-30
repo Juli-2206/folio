@@ -116,14 +116,15 @@ def test_flujo_completo(client):
     assert client.post(f"/api/auditorias/{aid}/aprobar", headers=gen).status_code == 409
 
     assert client.post(f"/api/auditorias/{aid}/devolver", headers=sen).status_code == 200
-    corregido = {k: v for k, v in HALLAZGO.items() if k != "planes"}
+    corregido = dict(HALLAZGO)
     corregido["causas"] = "El procedimiento no asigna un responsable de la revisión."
     assert client.put(f"/api/auditorias/hallazgos/{hid}", headers=jun, json=corregido).status_code == 200
     assert client.patch(f"/api/auditorias/comentarios/{cid}/resolver", headers=sen).status_code == 200
     client.post(f"/api/auditorias/{aid}/enviar-revision", headers=jun)
     r = client.post(f"/api/auditorias/{aid}/aprobar", headers=gen)
     assert r.status_code == 200 and r.json()["estado"] == "aprobada"
-    assert client.put(f"/api/auditorias/hallazgos/{hid}", headers=jun, json=corregido).status_code == 409
+    # Aprobada internamente, sigue editable hasta que los auditados aprueben el informe final
+    assert client.put(f"/api/auditorias/hallazgos/{hid}", headers=jun, json=corregido).status_code == 200
     r = client.get(f"/api/auditorias/{aid}/informe.docx", headers=jun)
     assert r.status_code == 200 and r.content[:2] == b"PK"
 
@@ -429,6 +430,44 @@ def test_papel_de_trabajo(client):
     assert client.post(f"/api/auditorias/{pro['id']}/papeles", headers=sen,
                        json={"referencia": "AP.PT.A9", "macrotema_id": 1}).status_code == 403
     assert client.get(f"/api/papeles/{papel_pro}", headers=token(client, "centros@folio.demo")).status_code == 404
+
+
+def test_hallazgos_hasta_aprobacion_de_auditados(client):
+    jun, sen, gen = (token(client, e) for e in ("junior@folio.demo", "senior@folio.demo", "general@folio.demo"))
+    ti1 = next(a for a in client.get("/api/auditorias", headers=jun).json() if a["codigo"] == "AI_TI_1_2027")["id"]
+    detalle = client.get(f"/api/auditorias/{ti1}", headers=jun).json()
+    a2 = next(p for p in detalle["alcances"] if p["referencia"] == "AP.PT.A2")
+    # Nace mientras el papel está abierto y aparece en sus conclusiones
+    h = client.post(f"/api/auditorias/alcances/{a2['id']}/hallazgos", headers=jun, json=HALLAZGO).json()
+    papel = client.get(f"/api/papeles/{a2['id']}", headers=jun).json()
+    assert [x["id"] for x in papel["hallazgos"]] == [h["id"]] and papel["hallazgos_editables"]
+    # Se edita (incluidos los planes) aunque la auditoría esté en revisión
+    assert client.post(f"/api/auditorias/{ti1}/enviar-revision", headers=jun).status_code == 200
+    editado = {**HALLAZGO, "titulo": "Acceso físico sin registro de visitantes",
+               "planes": [{"accion": "Implementar bitácora de visitantes", "responsable": "Jefe de sede",
+                           "fecha_compromiso": "2027-04-30"},
+                          {"accion": "Revisar la bitácora cada mes", "responsable": "Coordinador TI",
+                           "fecha_compromiso": "2027-05-31"}]}
+    r = client.put(f"/api/auditorias/hallazgos/{h['id']}", headers=jun, json=editado)
+    assert r.status_code == 200 and len(r.json()["planes"]) == 2
+    doc = client.get(f"/api/papeles/{a2['id']}/documento.docx", headers=jun)
+    from io import BytesIO
+
+    from docx import Document
+    assert "2.1 Acceso físico sin registro de visitantes" in "\n".join(p.text for p in Document(BytesIO(doc.content)).paragraphs)
+
+    # La aprobación de los auditados exige la aprobación interna y bloquea los hallazgos
+    url = f"/api/auditorias/{ti1}/aprobacion-auditados"
+    assert client.post(url, headers=sen, json={"fecha": "2026-08-25"}).status_code == 409  # aún en revisión
+    assert client.post(f"/api/auditorias/{ti1}/aprobar", headers=gen).status_code == 200
+    assert client.put(f"/api/auditorias/hallazgos/{h['id']}", headers=jun, json=editado).status_code == 200
+    assert client.post(url, headers=jun, json={"fecha": "2026-08-25"}).status_code == 403  # sin permiso
+    assert client.post(url, headers=sen, json={"fecha": "2099-01-01"}).status_code == 422
+    r = client.post(url, headers=sen, json={"fecha": "2026-08-25"})
+    assert r.status_code == 200 and r.json()["aprobacion_auditados"] == "2026-08-25" and not r.json()["hallazgos_editables"]
+    assert client.put(f"/api/auditorias/hallazgos/{h['id']}", headers=jun, json=editado).status_code == 409
+    assert client.delete(f"/api/auditorias/hallazgos/{h['id']}", headers=jun).status_code == 409
+    assert client.post(url, headers=sen, json={"fecha": "2026-08-26"}).status_code == 409
 
 
 def test_foto_de_perfil(client):

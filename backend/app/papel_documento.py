@@ -185,6 +185,11 @@ def _encabezado_y_pie(doc, papel: Alcance) -> None:
     _campo_pagina(pie)
 
 
+def numero_papel(referencia: str) -> str:
+    """AP.PT.A3 -> '3'."""
+    return referencia.rsplit("A", 1)[-1]
+
+
 # ---------- documento ----------
 def generar_papel(papel: Alcance, fecha: str, imagenes: dict[int, Path]) -> bytes:
     doc = Document()
@@ -252,6 +257,12 @@ def generar_papel(papel: Alcance, fecha: str, imagenes: dict[int, Path]) -> byte
 
     p = _parrafo(doc, "Conclusiones:", negrita=True, despues=6)
     p.paragraph_format.space_before = Pt(10)
+    # Cada hallazgo del papel queda numerado como en el formato: AP.PT.A1 -> 1.1, 1.2...
+    for numero, hallazgo in enumerate(papel.hallazgos, start=1):
+        _parrafo(doc, f"{numero_papel(papel.referencia)}.{numero} {hallazgo.titulo}", negrita=True,
+                 sangria=0.6, despues=4).paragraph_format.keep_with_next = True
+        for linea in hallazgo.descripcion.split("\n"):
+            _parrafo(doc, linea, sangria=0.6, alinear=WD_ALIGN_PARAGRAPH.JUSTIFY)
     _bloques(doc, papel.conclusiones, imagenes, ancho_max=6.4, sangria=0.6)
 
     if papel.estado == "cerrado" and papel.cerrado_por:

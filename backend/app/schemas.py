@@ -238,7 +238,7 @@ class HallazgoIn(HallazgoBase):
 
 
 class HallazgoUpdate(HallazgoBase):
-    pass
+    planes: list[PlanIn] = Field(min_length=1, description="Lista completa de planes (reemplaza la anterior)")
 
 
 class HallazgoOut(HallazgoBase):
@@ -385,6 +385,8 @@ class PapelOut(PapelResumen):
     editable: bool = False
     acceso: str = "ver"
     pendientes_cierre: list[str] = []
+    hallazgos: list[HallazgoOut] = []
+    hallazgos_editables: bool = False
 
 
 class AlcanceOut(PapelResumen):
@@ -548,6 +550,12 @@ class AuditoriaOut(AuditoriaResumen):
     proximo_vencimiento: date | None = None
     conteo_por_nivel: dict[str, int] = {}
     comentarios_abiertos: int = 0
+    aprobacion_auditados: date | None = None
+    hallazgos_editables: bool = True  # hasta que los auditados aprueban el informe final
+
+
+class AprobacionAuditadosIn(BaseModel):
+    fecha: date = Field(description="Fecha del correo en que los auditados aprobaron la versión final del informe")
 
 
 class BitacoraOut(BaseModel):

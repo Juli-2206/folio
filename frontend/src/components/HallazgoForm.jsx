@@ -1,6 +1,6 @@
 import { useReducer, useState } from "react";
 import { mensajeError } from "../api/client";
-import { crearHallazgo } from "../api/folio";
+import { actualizarHallazgo, crearHallazgo } from "../api/folio";
 
 const inicial = {
   titulo: "",
@@ -40,8 +40,19 @@ const CAMPOS = [
   ["efectos", "Efectos"],
 ];
 
-export default function HallazgoForm({ alcanceId, alGuardar, alCancelar }) {
-  const [estado, dispatch] = useReducer(reducer, inicial);
+// Con `hallazgo` el formulario corrige uno existente (incluidos sus planes); sin él, registra uno nuevo.
+export default function HallazgoForm({ alcanceId, hallazgo, alGuardar, alCancelar }) {
+  const [estado, dispatch] = useReducer(
+    reducer,
+    hallazgo,
+    (h) =>
+      h
+        ? {
+            ...Object.fromEntries(Object.keys(inicial).map((k) => [k, h[k]])),
+            planes: h.planes.map(({ accion, responsable, fecha_compromiso }) => ({ accion, responsable, fecha_compromiso })),
+          }
+        : inicial
+  );
   const [error, setError] = useState("");
   const campo = (e) => dispatch({ type: "CAMPO", campo: e.target.name, valor: e.target.value });
 
@@ -49,7 +60,8 @@ export default function HallazgoForm({ alcanceId, alGuardar, alCancelar }) {
     e.preventDefault();
     setError("");
     try {
-      await crearHallazgo(alcanceId, estado);
+      if (hallazgo) await actualizarHallazgo(hallazgo.id, estado);
+      else await crearHallazgo(alcanceId, estado);
       dispatch({ type: "REINICIAR" });
       alGuardar();
     } catch (err) {
@@ -59,7 +71,7 @@ export default function HallazgoForm({ alcanceId, alGuardar, alCancelar }) {
 
   return (
     <form className="tarjeta formulario" onSubmit={guardar}>
-      <h3>Nuevo hallazgo</h3>
+      <h3>{hallazgo ? "Corregir hallazgo" : "Nuevo hallazgo"}</h3>
       <div className="fila">
         <label className="ancho">
           Título
@@ -122,7 +134,7 @@ export default function HallazgoForm({ alcanceId, alGuardar, alCancelar }) {
 
       {error && <p className="error">{error}</p>}
       <div className="acciones">
-        <button>Guardar hallazgo</button>
+        <button>{hallazgo ? "Guardar cambios" : "Guardar hallazgo"}</button>
         <button type="button" className="secundario" onClick={alCancelar}>
           Cancelar
         </button>

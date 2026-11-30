@@ -4,6 +4,9 @@ import { mensajeError } from "../api/client";
 import { cerrarPapel, descargarPapel, guardarPapel, obtenerAuditoria, obtenerPapel, reabrirPapel } from "../api/folio";
 import BloquesEditor, { limpiarBloques } from "../components/papel/BloquesEditor";
 import BloquesVista from "../components/papel/BloquesVista";
+import HallazgoCard from "../components/HallazgoCard";
+import HallazgoForm from "../components/HallazgoForm";
+import { numeroHallazgo } from "../utils/papeles";
 import { useAuth } from "../context/AuthContext";
 import { useApi } from "../hooks/useApi";
 
@@ -42,6 +45,7 @@ export default function PapelTrabajoPage() {
   const [aviso, setAviso] = useState({ tipo: "", texto: "" });
   const [guardando, setGuardando] = useState(false);
   const [reabriendo, setReabriendo] = useState(null); // texto del motivo
+  const [nuevoHallazgo, setNuevoHallazgo] = useState(false);
 
   const cargar = useCallback(async () => {
     try {
@@ -55,6 +59,16 @@ export default function PapelTrabajoPage() {
   useEffect(() => {
     cargar();
   }, [cargar]);
+
+  // Tras registrar o corregir un hallazgo solo se actualizan los hallazgos: no se pierden cambios sin guardar
+  const recargarHallazgos = useCallback(async () => {
+    try {
+      const datos = await obtenerPapel(papelId);
+      setPapel((p) => ({ ...p, hallazgos: datos.hallazgos, pendientes_cierre: datos.pendientes_cierre }));
+    } catch (err) {
+      setAviso({ tipo: "error", texto: mensajeError(err) });
+    }
+  }, [papelId]);
 
   const pendiente = useMemo(
     () => papel && borrador && JSON.stringify(aEnvio(borrador)) !== JSON.stringify(aEnvio(aBorrador(papel))),
@@ -313,8 +327,45 @@ export default function PapelTrabajoPage() {
       </div>
 
       <div className="tarjeta seccion">
-        <h2 className="sin-margen">Conclusiones</h2>
-        <Seccion campo="conclusiones" {...{ editable, borrador, set, papel }} />
+        <div className="encabezado">
+          <div>
+            <h2 className="sin-margen">Conclusiones</h2>
+            <p className="sutil sin-margen pequeno">
+              Los hallazgos nacen aquí y se pueden corregir hasta que los auditados aprueben el informe final.
+            </p>
+          </div>
+          {editable && papel.hallazgos_editables && !nuevoHallazgo && (
+            <button className="secundario" onClick={() => setNuevoHallazgo(true)}>
+              + Registrar hallazgo
+            </button>
+          )}
+        </div>
+        {papel.hallazgos.length === 0 && !nuevoHallazgo && <p className="sutil sin-margen">Este papel aún no tiene hallazgos.</p>}
+        {papel.hallazgos.map((h, i) => (
+          <HallazgoCard
+            key={h.id}
+            hallazgo={h}
+            numero={numeroHallazgo(papel.referencia, i)}
+            estadoAuditoria={auditoria.estado}
+            soloLectura={papel.acceso !== "editar"}
+            editable={papel.hallazgos_editables}
+            alCambiar={recargarHallazgos}
+          />
+        ))}
+        {nuevoHallazgo && (
+          <HallazgoForm
+            alcanceId={papel.id}
+            alGuardar={() => {
+              setNuevoHallazgo(false);
+              recargarHallazgos();
+            }}
+            alCancelar={() => setNuevoHallazgo(false)}
+          />
+        )}
+        {!papel.hallazgos_editables && papel.hallazgos.length > 0 && (
+          <p className="aviso pequeno">Los auditados aprobaron el informe final: los hallazgos ya no se pueden modificar.</p>
+        )}
+        <Seccion titulo="Otras conclusiones (opcional)" campo="conclusiones" {...{ editable, borrador, set, papel }} />
       </div>
 
       {editable && (
