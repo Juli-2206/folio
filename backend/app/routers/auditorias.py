@@ -20,7 +20,7 @@ from ..schemas import (
 from ..informe import generar_informe
 from ..security import nivel_acceso, perfiles_permitidos, registrar, require_permiso, verificar_acceso
 
-router = APIRouter(prefix="/api/auditorias", tags=["Auditorías"])
+router = APIRouter(prefix="/api/auditorias")
 
 
 
@@ -96,7 +96,7 @@ def _detalle(auditoria: Auditoria, usuario: Usuario) -> AuditoriaOut:
 
 
 # ---------- auditorías ----------
-@router.get("", response_model=list[AuditoriaResumen], summary="Listar auditorías de los perfiles del usuario")
+@router.get("", response_model=list[AuditoriaResumen], summary="Listar auditorías de los perfiles del usuario", tags=["Auditorías"])
 def listar(perfil_id: int | None = None, db: Session = Depends(get_db),
            usuario: Usuario = Depends(require_permiso("auditorias.ver"))):
     consulta = select(Auditoria).order_by(Auditoria.creado_en.desc())
@@ -115,7 +115,7 @@ def listar(perfil_id: int | None = None, db: Session = Depends(get_db),
     return salida
 
 
-@router.post("", response_model=AuditoriaOut, status_code=201, summary="Crear auditoría")
+@router.post("", response_model=AuditoriaOut, status_code=201, summary="Crear auditoría", tags=["Auditorías"])
 def crear(datos: AuditoriaIn, request: Request, db: Session = Depends(get_db),
           usuario: Usuario = Depends(require_permiso("auditorias.crear"))):
     perfil = db.get(Perfil, datos.perfil_id)
@@ -143,7 +143,7 @@ def crear(datos: AuditoriaIn, request: Request, db: Session = Depends(get_db),
     return _detalle(auditoria, usuario)
 
 
-@router.get("/{auditoria_id}", response_model=AuditoriaOut, summary="Detalle de una auditoría")
+@router.get("/{auditoria_id}", response_model=AuditoriaOut, summary="Detalle de una auditoría", tags=["Auditorías"])
 def detalle(auditoria_id: int, db: Session = Depends(get_db),
             usuario: Usuario = Depends(require_permiso("auditorias.ver"))):
     return _detalle(_auditoria(db, auditoria_id, usuario), usuario)

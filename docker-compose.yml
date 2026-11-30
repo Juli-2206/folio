@@ -6,6 +6,8 @@ services:
     env_file: ./backend/.env
     environment:
       DATABASE_URL: sqlite:////data/folio.db
+      FOTOS_DIR: /data/fotos          # fotos de perfil e imágenes de los papeles,
+      PAPELES_DIR: /data/papeles      # en el mismo volumen persistente
       CORS_ORIGINS: http://localhost:8080
     volumes:
       - folio-data:/data

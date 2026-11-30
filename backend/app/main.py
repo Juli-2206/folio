@@ -35,7 +35,7 @@ tags_metadata = [
     {"name": "Hallazgos", "description": "Hallazgos con antecedente, descripción, causas, efectos y planes."},
     {"name": "Revisión", "description": "Comentarios del auditor senior o general sobre cada campo."},
     {"name": "Flujo de aprobación", "description": "Borrador → en revisión → aprobada."},
-    {"name": "Documentos", "description": "Generación del informe final en Word."},
+    {"name": "Documentos", "description": "Generación del informe final y de cada papel de trabajo en Word."},
     {"name": "Bitácora", "description": "Registro de actividad para Seguridad de la Información."},
     {"name": "Usuarios", "description": "Administración de usuarios, contraseñas y exportación."},
     {"name": "Roles", "description": "Roles y su lista de permisos (catálogo fijo)."},
