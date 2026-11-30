@@ -8,13 +8,13 @@ import { useAuth } from "../context/AuthContext";
 import { useApi } from "../hooks/useApi";
 
 const SECCIONES = ["detalle_prueba", "informacion_utilizada", "trabajo_realizado", "conclusiones"];
-const CAMPOS = ["nombre", "area_proceso", "elaboro_id", "reviso_id", "riesgos", "objetivos", ...SECCIONES];
+const CAMPOS = ["macrotema_id", "area_proceso", "elaboradores", "reviso_id", "riesgos", "objetivos", ...SECCIONES];
 
 // Copia editable del papel: las listas de riesgos/objetivos se editan como texto (un elemento por renglón)
 const aBorrador = (p) => ({
-  nombre: p.nombre,
+  macrotema_id: p.macrotema_id,
   area_proceso: p.area_proceso,
-  elaboro_id: p.elaboro?.id ?? null,
+  elaboradores: p.elaboradores.map((u) => u.id),
   reviso_id: p.reviso?.id ?? null,
   riesgos: p.riesgos.join("\n"),
   objetivos: p.objetivos.join("\n"),
@@ -201,24 +201,40 @@ export default function PapelTrabajoPage() {
         {editable ? (
           <div className="rejilla-papel">
             <label>
-              Nombre del papel de trabajo
-              <input value={borrador.nombre} onChange={(e) => set("nombre")(e.target.value)} required />
+              Nombre del papel de trabajo (macrotema)
+              <select value={borrador.macrotema_id ?? ""} onChange={(e) => set("macrotema_id")(Number(e.target.value))}>
+                {borrador.macrotema_id == null && <option value="">Seleccione…</option>}
+                {auditoria.macrotemas.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.titulo}
+                  </option>
+                ))}
+              </select>
             </label>
             <label>
               Área/Proceso/Procedimiento
               <input value={borrador.area_proceso} onChange={(e) => set("area_proceso")(e.target.value)} />
             </label>
-            <label>
-              Nombre del auditor que elaboró
-              <select value={borrador.elaboro_id ?? ""} onChange={(e) => set("elaboro_id")(e.target.value ? Number(e.target.value) : null)}>
-                <option value="">Seleccione…</option>
-                {equipo.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.nombre}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="campo-fijo">
+              Nombre del auditor que elaboró (puede elegir varios)
+              <div className="elaboradores" role="group" aria-label="Auditores que elaboraron">
+                {equipo.map((u) => {
+                  const activo = borrador.elaboradores.includes(u.id);
+                  return (
+                    <label key={u.id} className={`opcion-chip ${activo ? "activa" : ""}`}>
+                      <input
+                        type="checkbox"
+                        checked={activo}
+                        onChange={() =>
+                          set("elaboradores")(activo ? borrador.elaboradores.filter((x) => x !== u.id) : [...borrador.elaboradores, u.id])
+                        }
+                      />
+                      {u.nombre}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
             <label>
               Nombre del auditor que revisó
               <select value={borrador.reviso_id ?? ""} onChange={(e) => set("reviso_id")(e.target.value ? Number(e.target.value) : null)}>
@@ -230,12 +246,12 @@ export default function PapelTrabajoPage() {
                 ))}
               </select>
             </label>
-            <div>
-              <span className="etiqueta">Fecha de la auditoría</span>
+            <div className="campo-fijo">
+              Fecha de la auditoría (del cronograma)
               <p className="sin-margen">{papel.fecha_auditoria || "Sin fechas en el cronograma"}</p>
             </div>
-            <div>
-              <span className="etiqueta">Referencia papel de trabajo</span>
+            <div className="campo-fijo">
+              Referencia papel de trabajo (definida al crearlo)
               <p className="sin-margen">{papel.referencia}</p>
             </div>
           </div>
@@ -246,7 +262,7 @@ export default function PapelTrabajoPage() {
             <dt>Área/Proceso/Procedimiento</dt>
             <dd>{papel.area_proceso || "—"}</dd>
             <dt>Nombre del auditor que elaboró</dt>
-            <dd>{nombreDe(papel.elaboro?.id)}</dd>
+            <dd>{papel.elaboradores.map((u) => u.nombre).join(", ") || "—"}</dd>
             <dt>Nombre del auditor que revisó</dt>
             <dd>{nombreDe(papel.reviso?.id)}</dd>
             <dt>Fecha de la auditoría</dt>

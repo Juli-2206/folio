@@ -59,7 +59,7 @@ def main() -> None:
         junior, senior = usuarios["junior@folio.demo"], usuarios["senior@folio.demo"]
         a1 = Alcance(
             referencia="AP.PT.A1", nombre="Copias de respaldo", area_proceso="Infraestructura TI",
-            elaboro_id=junior.id, reviso_id=senior.id,
+            elaboradores=[junior, senior], reviso_id=senior.id,
             riesgos=["Pérdida de información por fallas en la ejecución de las copias de respaldo.",
                      "Imposibilidad de recuperar los servicios por falta de pruebas de restauración."],
             objetivos=["Verificar la ejecución de las copias de respaldo programadas en una muestra de servidores.",
@@ -88,7 +88,7 @@ def main() -> None:
                            "pruebas trimestrales de restauración."}],
         )
         a2 = Alcance(referencia="AP.PT.A2", nombre="Centro de datos", area_proceso="Infraestructura TI",
-                     elaboro_id=junior.id,
+                     elaboradores=[junior],
                      objetivos=["Verificar los controles de acceso físico y ambientales del centro de datos."])
         h1 = Hallazgo(
             titulo="Pruebas de restauración sin evidencia formal",
@@ -110,7 +110,10 @@ def main() -> None:
             periodo_desde=date(2026, 1, 1), periodo_hasta=date(2026, 9, 30),
             perfil=perfiles["Procesos"], creado_por=usuarios["procesos@folio.demo"].id,
         )
-        procesos.alcances = [Alcance(referencia="AP.PT.A1", nombre="Aprobación de órdenes de compra")]
+        m_compras = MacrotemaAlcance(orden=1, titulo="Aprobación de órdenes de compra", items=[
+            "Verificación de los niveles de aprobación de las órdenes de compra."])
+        procesos.macrotemas = [m_compras]
+        procesos.alcances = [Alcance(referencia="AP.PT.A1", nombre=m_compras.titulo, macrotema=m_compras)]
         # Auditoría 3: perfil TI & SI, con excepción de "solo ver" para el auditor junior
         seguridad = Auditoria(
             codigo="AI_TI_2_2027", nombre="Auditoría de seguridad de la información (ejemplo ficticio)",
@@ -118,7 +121,10 @@ def main() -> None:
             periodo_desde=date(2026, 3, 1), periodo_hasta=date(2026, 8, 31),
             perfil=perfiles["TI & SI"], creado_por=usuarios["senior@folio.demo"].id,
         )
-        seguridad.alcances = [Alcance(referencia="AP.PT.A1", nombre="Gestión de accesos")]
+        m_accesos = MacrotemaAlcance(orden=1, titulo="Gestión de accesos", items=[
+            "Revisión de la creación, modificación y retiro de usuarios."])
+        seguridad.macrotemas = [m_accesos]
+        seguridad.alcances = [Alcance(referencia="AP.PT.A1", nombre=m_accesos.titulo, macrotema=m_accesos)]
         u = usuarios
         cronogramas = {
             ti: [(date(2026, 7, 6), date(2026, 7, 17)), (date(2026, 7, 21), date(2026, 8, 11)),
@@ -148,7 +154,10 @@ def main() -> None:
             MacrotemaAlcance(orden=2, titulo="Centro de datos", items=[
                 "Revisión de los controles de acceso físico.",
                 "Verificación de los controles ambientales y su monitoreo."]),
+            MacrotemaAlcance(orden=3, titulo="Gestión de cambios", items=[
+                "Validación de la aprobación de los cambios por el comité."]),
         ]
+        a1.macrotema, a2.macrotema = ti.macrotemas[0], ti.macrotemas[1]
         db.add_all([ti, procesos, seguridad])
         db.flush()
         usuarios["junior@folio.demo"].accesos = [AccesoAuditoria(auditoria_id=seguridad.id, nivel="ver")]

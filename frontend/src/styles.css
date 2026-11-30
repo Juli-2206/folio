@@ -128,7 +128,7 @@ label.check input { width: auto; }
 /* ---------- Cronograma, equipo y fotos (opción A) ---------- */
 .sin-margen { margin: 0; }
 .pequeno { font-size: .8rem; }
-.etiqueta { font-size: .75rem; font-weight: 600; color: var(--sutil); text-transform: uppercase; letter-spacing: .03em; }
+.etiqueta { font-size: .8rem; font-weight: 600; color: var(--sutil); }
 .derecha { justify-content: flex-end; }
 a.boton { display: inline-block; background: var(--acento); color: #fff; border-radius: 6px; padding: 8px 14px; text-decoration: none; }
 a.boton.secundario { background: #fff; color: var(--acento); border: 1px solid var(--acento); }
@@ -281,3 +281,11 @@ button.mini:hover:not(:disabled) { border-color: var(--acento); color: var(--ace
 .barra-guardar { position: fixed; left: 50%; transform: translateX(-50%); bottom: 18px; display: flex; gap: 14px; align-items: center; background: #fff; border: 1px solid var(--borde); border-radius: 999px; padding: 8px 10px 8px 20px; box-shadow: 0 6px 24px rgba(16,35,60,.14); z-index: 20; }
 .barra-guardar.activa { border-color: var(--acento); }
 .barra-guardar button { border-radius: 999px; }
+
+.elaboradores { display: flex; flex-wrap: wrap; gap: 6px; }
+.opcion-chip { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; padding: 5px 12px; border: 1px solid var(--borde); border-radius: 999px; font-size: .88rem; color: var(--texto); cursor: pointer; background: #fff; }
+.opcion-chip.activa { background: var(--azul-claro); border-color: var(--acento); color: var(--azul); font-weight: 600; }
+.opcion-chip input { margin: 0; }
+.campo-fijo { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; color: var(--sutil); }
+.campo-fijo p { color: var(--texto); font-size: 1rem; }
+.rejilla-papel .opcion-chip { flex-direction: row; gap: 6px; }

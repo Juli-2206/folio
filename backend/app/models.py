@@ -6,7 +6,7 @@ Cada usuario tiene un Rol (con sus permisos) y uno o varios Perfiles.
 """
 from datetime import date, datetime, timezone
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Column, Date, DateTime, ForeignKey, Integer, String, Table, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
@@ -141,6 +141,14 @@ class Auditoria(Base):
     )
 
 
+# Auditores que elaboraron cada papel de trabajo (pueden ser varios)
+papel_elaboradores = Table(
+    "papel_elaboradores", Base.metadata,
+    Column("papel_id", ForeignKey("alcances.id", ondelete="CASCADE"), primary_key=True),
+    Column("usuario_id", ForeignKey("usuarios.id"), primary_key=True),
+)
+
+
 class Alcance(Base):
     """Papel de trabajo (AP.PT.Ax): un documento independiente del informe.
 
@@ -156,9 +164,10 @@ class Alcance(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     auditoria_id: Mapped[int] = mapped_column(ForeignKey("auditorias.id"))
     referencia: Mapped[str] = mapped_column(String(20))  # AP.PT.A1, AP.PT.A2...
-    nombre: Mapped[str] = mapped_column(String(200))
+    # El nombre del papel es uno de los macrotemas del alcance de la auditoría
+    macrotema_id: Mapped[int | None] = mapped_column(ForeignKey("macrotemas_alcance.id"), nullable=True)
+    nombre: Mapped[str] = mapped_column(String(300))
     area_proceso: Mapped[str] = mapped_column(String(200), default="")
-    elaboro_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
     reviso_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"), nullable=True)
     riesgos: Mapped[list[str]] = mapped_column(JSON, default=list)
     objetivos: Mapped[list[str]] = mapped_column(JSON, default=list)  # objetivos de la prueba sustantiva
@@ -173,7 +182,9 @@ class Alcance(Base):
     actualizado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora, onupdate=ahora)
 
     auditoria: Mapped[Auditoria] = relationship(back_populates="alcances")
-    elaboro: Mapped["Usuario | None"] = relationship(foreign_keys=[elaboro_id], lazy="joined")
+    elaboradores: Mapped[list["Usuario"]] = relationship(secondary=papel_elaboradores, lazy="selectin",
+                                                         order_by="Usuario.nombre")
+    macrotema: Mapped["MacrotemaAlcance | None"] = relationship(back_populates="papeles")
     reviso: Mapped["Usuario | None"] = relationship(foreign_keys=[reviso_id], lazy="joined")
     cerrado_por: Mapped["Usuario | None"] = relationship(foreign_keys=[cerrado_por_id], lazy="joined")
     imagenes: Mapped[list["ImagenPapel"]] = relationship(back_populates="papel", cascade="all, delete-orphan")
@@ -345,3 +356,4 @@ class MacrotemaAlcance(Base):
     items: Mapped[list[str]] = mapped_column(JSON, default=list)
 
     auditoria: Mapped[Auditoria] = relationship(back_populates="macrotemas")
+    papeles: Mapped[list["Alcance"]] = relationship(back_populates="macrotema")

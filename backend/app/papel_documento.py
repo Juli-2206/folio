@@ -207,7 +207,7 @@ def generar_papel(papel: Alcance, fecha: str, imagenes: dict[int, Path]) -> byte
     filas = [
         ("Nombre del papel de trabajo:", papel.nombre),
         ("Área/Proceso/Procedimiento:", papel.area_proceso),
-        ("Nombre del auditor que elaboró:", papel.elaboro.nombre if papel.elaboro else ""),
+        ("Nombre del auditor que elaboró:", "\n".join(u.nombre for u in papel.elaboradores)),
         ("Nombre del auditor que revisó:", papel.reviso.nombre if papel.reviso else ""),
         ("Fecha de la auditoría:", fecha),
         ("Referencia Papel de Trabajo:", papel.referencia),

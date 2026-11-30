@@ -315,8 +315,9 @@ def _limpiar_lista(valor: list[str]) -> list[str]:
 
 
 class PapelCrear(BaseModel):
-    referencia: str = Field(pattern=r"^AP\.PT\.A\d{1,2}$", examples=["AP.PT.A1"])
-    nombre: str = Field(min_length=3, max_length=200, description="Nombre del papel de trabajo")
+    referencia: str = Field(pattern=r"^AP\.PT\.A\d{1,2}$", examples=["AP.PT.A1"],
+                            description="Se define al crear el papel y no se puede repetir en la auditoría")
+    macrotema_id: int = Field(description="Macrotema del alcance de la auditoría que da nombre al papel")
     area_proceso: str = Field(default="", max_length=200)
 
 
@@ -324,9 +325,9 @@ class PapelActualizar(BaseModel):
     """Cambios a un papel de trabajo. Solo se modifican los campos enviados."""
 
     version: int = Field(description="Versión que se editó; si otra persona guardó antes, la API responde 409")
-    nombre: str | None = Field(default=None, min_length=3, max_length=200)
+    macrotema_id: int | None = None
     area_proceso: str | None = Field(default=None, max_length=200)
-    elaboro_id: int | None = None
+    elaboradores: list[int] | None = Field(default=None, max_length=10, description="Ids de los auditores que elaboraron")
     reviso_id: int | None = None
     riesgos: list[str] | None = Field(default=None, max_length=50)
     objetivos: list[str] | None = Field(default=None, max_length=50)
@@ -362,7 +363,8 @@ class PapelResumen(BaseModel):
     nombre: str
     area_proceso: str
     estado: str
-    elaboro: UsuarioCorto | None = None
+    macrotema_id: int | None = None
+    elaboradores: list[UsuarioCorto] = []
     cerrado_en: datetime | None = None
     actualizado_en: datetime | None = None
 

@@ -98,8 +98,10 @@ def test_flujo_completo(client):
     assert r.status_code == 201, r.text
     aid = r.json()["id"]
 
+    macrotema = client.post(f"/api/auditorias/{aid}/macrotemas", headers=jun,
+                            json={"titulo": "Gestión de accesos", "items": ["Revisión de usuarios"]}).json()
     alcance_id = client.post(f"/api/auditorias/{aid}/papeles", headers=jun,
-                             json={"referencia": "AP.PT.A1", "nombre": "Gestión de accesos"}).json()["id"]
+                             json={"referencia": "AP.PT.A1", "macrotema_id": macrotema["id"]}).json()["id"]
     assert client.post(f"/api/auditorias/alcances/{alcance_id}/hallazgos", headers=jun,
                        json={**HALLAZGO, "planes": []}).status_code == 422
     hid = client.post(f"/api/auditorias/alcances/{alcance_id}/hallazgos", headers=jun, json=HALLAZGO).json()["id"]
@@ -186,7 +188,7 @@ def test_niveles_por_perfil_y_por_auditoria(client):
     ti2 = aud["AI_TI_2_2027"]["id"]
     assert client.get(f"/api/auditorias/{ti2}", headers=jun).json()["acceso"] == "ver"
     assert client.post(f"/api/auditorias/{ti2}/papeles", headers=jun,
-                       json={"referencia": "AP.PT.A9", "nombre": "Intento"}).status_code == 403
+                       json={"referencia": "AP.PT.A9", "macrotema_id": 1}).status_code == 403
     assert client.get(f"/api/auditorias/{ti2}/informe.docx", headers=jun).status_code == 200
 
     # El senior tiene Procesos en "solo ver": consulta, pero no crea auditorías ahí
@@ -297,13 +299,13 @@ def test_alcance_con_macrotemas(client):
                                              "items": ["Revisión de altas y bajas", "Revisión de privilegios"]}).json()
     m2 = client.post(url, headers=sen, json={"titulo": "Vulnerabilidades", "items": ["Escaneo trimestral"]}).json()
     orden = client.post(f"/api/auditorias/macrotemas/{m2['id']}/mover", headers=sen, json={"direccion": "subir"}).json()
-    assert [m["titulo"] for m in orden] == ["Vulnerabilidades", "Gestión de accesos"]
+    assert [m["titulo"] for m in orden][1:] == ["Vulnerabilidades", "Gestión de accesos"]  # el primero viene del seed
     r = client.put(f"/api/auditorias/macrotemas/{m1['id']}", headers=sen,
                    json={"titulo": "Gestión de accesos lógicos", "items": ["Revisión de altas y bajas"]})
     assert r.status_code == 200 and r.json()["items"] == ["Revisión de altas y bajas"]
     assert client.delete(f"/api/auditorias/macrotemas/{m2['id']}", headers=sen).status_code == 204
     detalle = client.get(f"/api/auditorias/{aud['id']}", headers=sen).json()
-    assert [m["titulo"] for m in detalle["macrotemas"]] == ["Gestión de accesos lógicos"]
+    assert [m["titulo"] for m in detalle["macrotemas"]][1:] == ["Gestión de accesos lógicos"]
     informe = client.get(f"/api/auditorias/{aud['id']}/informe.docx", headers=sen)
     assert informe.status_code == 200
 
@@ -330,11 +332,23 @@ def test_papel_de_trabajo(client):
 
     # Crear: referencia con formato y sin repetir; quien crea y está en el equipo queda como "elaboró"
     url = f"/api/auditorias/{ti1}/papeles"
-    assert client.post(url, headers=jun, json={"referencia": "PT-1", "nombre": "Mal"}).status_code == 422
-    assert client.post(url, headers=jun, json={"referencia": "AP.PT.A1", "nombre": "Repetido"}).status_code == 409
-    papel = client.post(url, headers=jun, json={"referencia": "AP.PT.A3", "nombre": "Gestión de cambios",
+    macrotemas = {m["titulo"]: m["id"] for m in detalle["macrotemas"]}
+    cambios_id = macrotemas["Gestión de cambios"]
+    assert client.post(url, headers=jun, json={"referencia": "PT-1", "macrotema_id": cambios_id}).status_code == 422
+    assert client.post(url, headers=jun, json={"referencia": "AP.PT.A1", "macrotema_id": cambios_id}).status_code == 409
+    otra = next(a for a in client.get("/api/auditorias", headers=jun).json() if a["codigo"] == "AI_TI_2_2027")["id"]
+    ajeno = client.get(f"/api/auditorias/{otra}", headers=jun).json()["macrotemas"][0]["id"]
+    assert client.post(url, headers=jun, json={"referencia": "AP.PT.A3", "macrotema_id": ajeno}).status_code == 422
+    papel = client.post(url, headers=jun, json={"referencia": "AP.PT.A3", "macrotema_id": cambios_id,
                                                 "area_proceso": "Infraestructura TI"}).json()
-    assert papel["estado"] == "abierto" and papel["elaboro"]["nombre"] and papel["editable"]
+    assert papel["nombre"] == "Gestión de cambios" and papel["estado"] == "abierto" and papel["editable"]
+    assert [u["nombre"] for u in papel["elaboradores"]] == ["Julián Junior"]
+    # Un macrotema que da nombre a un papel no se puede eliminar
+    assert client.delete(f"/api/auditorias/macrotemas/{cambios_id}", headers=jun).status_code == 409
+    # Si se renombra el macrotema, el papel abierto toma el nuevo nombre
+    client.put(f"/api/auditorias/macrotemas/{cambios_id}", headers=jun,
+               json={"titulo": "Gestión de cambios en TI", "items": ["Validación del comité"]})
+    assert client.get(f"/api/papeles/{papel['id']}", headers=jun).json()["nombre"] == "Gestión de cambios en TI"
     assert papel["fecha_auditoria"].endswith("2026")
     pid, version = papel["id"], papel["version"]
 
@@ -350,6 +364,7 @@ def test_papel_de_trabajo(client):
     cambios = {
         "version": version, "riesgos": ["Cambios sin aprobación", "  "], "objetivos": ["Validar el comité de cambios"],
         "reviso_id": usuario_id(client, "senior@folio.demo"),
+        "elaboradores": [usuario_id(client, "junior@folio.demo"), usuario_id(client, "senior@folio.demo")],
         "detalle_prueba": [{"tipo": "parrafo", "texto": "Se revisará una muestra de cambios."},
                            {"tipo": "lista", "estilo": "numeros", "items": ["Solicitar actas", "Cruzar con tickets"]}],
         "trabajo_realizado": [
@@ -359,6 +374,7 @@ def test_papel_de_trabajo(client):
     r = client.put(f"/api/papeles/{pid}", headers=jun, json=cambios)
     assert r.status_code == 200, r.text
     assert r.json()["riesgos"] == ["Cambios sin aprobación"] and r.json()["version"] == version + 1
+    assert len(r.json()["elaboradores"]) == 2
     # Versión vieja -> 409 (otra persona guardó antes); tabla mal formada -> 422; imagen ajena -> 422
     assert client.put(f"/api/papeles/{pid}", headers=jun, json=cambios).status_code == 409
     v = r.json()["version"]
@@ -390,7 +406,7 @@ def test_papel_de_trabajo(client):
     for esperado in ("Papeles de Trabajo", "Identificación de la auditoría", "Identificación del control",
                      "Definición de la Prueba", "Información utilizada", "Conclusiones"):
         assert esperado in texto
-    assert "AP.PT.A3" in celdas and "CHG-2" in celdas and "Cambios sin aprobación" in celdas
+    assert "AP.PT.A3" in celdas and "CHG-2" in celdas and "Sara Senior" in celdas and "Cambios sin aprobación" in celdas
     assert len(word.inline_shapes) == 1
 
     # Reabrir: solo con permiso y con motivo
@@ -411,7 +427,7 @@ def test_papel_de_trabajo(client):
     assert client.get(f"/api/papeles/{papel_pro}", headers=sen).json()["editable"] is False
     assert client.put(f"/api/papeles/{papel_pro}", headers=sen, json={"version": 1}).status_code == 403
     assert client.post(f"/api/auditorias/{pro['id']}/papeles", headers=sen,
-                       json={"referencia": "AP.PT.A9", "nombre": "Intento"}).status_code == 403
+                       json={"referencia": "AP.PT.A9", "macrotema_id": 1}).status_code == 403
     assert client.get(f"/api/papeles/{papel_pro}", headers=token(client, "centros@folio.demo")).status_code == 404
 
 

@@ -342,6 +342,9 @@ def editar_macrotema(macrotema_id: int, datos: MacrotemaIn, request: Request, db
                      usuario: Usuario = Depends(require_permiso("auditorias.editar"))):
     macrotema = _macrotema(db, macrotema_id, usuario)
     macrotema.titulo, macrotema.items = datos.titulo, datos.items
+    for papel in macrotema.papeles:  # el nombre de los papeles abiertos sigue al macrotema
+        if papel.estado == "abierto":
+            papel.nombre = datos.titulo
     registrar(db, request, usuario.email, "editar", "macrotema", macrotema.id, datos.titulo)
     db.commit()
     db.refresh(macrotema)
@@ -368,6 +371,9 @@ def mover_macrotema(macrotema_id: int, datos: MoverIn, db: Session = Depends(get
 def eliminar_macrotema(macrotema_id: int, request: Request, db: Session = Depends(get_db),
                        usuario: Usuario = Depends(require_permiso("auditorias.editar"))):
     macrotema = _macrotema(db, macrotema_id, usuario)
+    if macrotema.papeles:
+        refs = ", ".join(p.referencia for p in macrotema.papeles)
+        raise HTTPException(status_code=409, detail=f"El macrotema da nombre a papeles de trabajo ({refs}); no se puede eliminar")
     registrar(db, request, usuario.email, "eliminar", "macrotema", macrotema.id, macrotema.titulo)
     db.delete(macrotema)
     db.commit()

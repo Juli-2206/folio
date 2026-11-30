@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..database import get_db
-from ..models import Alcance, Auditoria, ImagenPapel, Usuario
+from ..models import Alcance, Auditoria, ImagenPapel, MacrotemaAlcance, Usuario
 from ..papel_documento import generar_papel
 from ..schemas import ImagenOut, PapelActualizar, PapelCrear, PapelOut, ReabrirIn
 from ..security import nivel_acceso, registrar, require_permiso, verificar_acceso
@@ -60,7 +60,7 @@ def pendientes_cierre(papel: Alcance) -> list[str]:
     faltan = []
     if not papel.area_proceso.strip():
         faltan.append("Área/Proceso/Procedimiento")
-    if papel.elaboro_id is None:
+    if not papel.elaboradores:
         faltan.append("Auditor que elaboró")
     if papel.reviso_id is None:
         faltan.append("Auditor que revisó")
@@ -100,9 +100,16 @@ def salida(papel: Alcance, usuario: Usuario) -> PapelOut:
     return out
 
 
-def _miembro(papel: Alcance, usuario_id: int | None, campo: str) -> None:
-    if usuario_id is not None and usuario_id not in {m.usuario_id for m in papel.auditoria.equipo}:
+def _miembro(auditoria: Auditoria, usuario_id: int | None, campo: str) -> None:
+    if usuario_id is not None and usuario_id not in {m.usuario_id for m in auditoria.equipo}:
         raise HTTPException(status_code=422, detail=f"«{campo}» debe ser un integrante del equipo auditor")
+
+
+def _macrotema(auditoria: Auditoria, macrotema_id: int) -> MacrotemaAlcance:
+    macrotema = next((m for m in auditoria.macrotemas if m.id == macrotema_id), None)
+    if macrotema is None:
+        raise HTTPException(status_code=422, detail="El nombre del papel debe ser uno de los macrotemas del alcance")
+    return macrotema
 
 
 def _imagenes_usadas(papel: Alcance) -> set[int]:
@@ -121,10 +128,13 @@ def crear(auditoria_id: int, datos: PapelCrear, request: Request, db: Session = 
     verificar_acceso(usuario, auditoria, editar=True)
     if auditoria.estado == "aprobada":
         raise HTTPException(status_code=409, detail="La auditoría ya fue aprobada")
-    if any(a.referencia == datos.referencia for a in auditoria.alcances):
-        raise HTTPException(status_code=409, detail="Ya existe un papel de trabajo con esa referencia")
-    en_equipo = usuario.id in {m.usuario_id for m in auditoria.equipo}
-    papel = Alcance(auditoria_id=auditoria.id, **datos.model_dump(), elaboro_id=usuario.id if en_equipo else None)
+    if any(a.referencia.upper() == datos.referencia.upper() for a in auditoria.alcances):
+        raise HTTPException(status_code=409, detail=f"La referencia {datos.referencia} ya se usó en esta auditoría")
+    macrotema = _macrotema(auditoria, datos.macrotema_id)
+    papel = Alcance(auditoria_id=auditoria.id, referencia=datos.referencia, macrotema_id=macrotema.id,
+                    nombre=macrotema.titulo, area_proceso=datos.area_proceso)
+    if usuario.id in {m.usuario_id for m in auditoria.equipo}:
+        papel.elaboradores = [usuario]  # quien crea el papel queda como primer auditor que elaboró
     db.add(papel)
     db.flush()
     registrar(db, request, usuario.email, "crear", "papel_trabajo", papel.id, datos.referencia)
@@ -149,10 +159,16 @@ def actualizar(papel_id: int, datos: PapelActualizar, request: Request, db: Sess
         raise HTTPException(status_code=409, detail="Otra persona guardó cambios en este papel de trabajo. "
                                                     "Recargue la página para ver la versión actual.")
     cambios = datos.model_dump(exclude_unset=True, exclude={"version"})
-    if "elaboro_id" in cambios:
-        _miembro(papel, cambios["elaboro_id"], "Auditor que elaboró")
+    if "macrotema_id" in cambios:
+        macrotema = _macrotema(papel.auditoria, cambios["macrotema_id"])
+        cambios["nombre"] = macrotema.titulo
+    if "elaboradores" in cambios:
+        ids = list(dict.fromkeys(cambios["elaboradores"]))  # sin repetidos, en el orden elegido
+        for uid in ids:
+            _miembro(papel.auditoria, uid, "Auditor que elaboró")
+        cambios["elaboradores"] = [db.get(Usuario, uid) for uid in ids]
     if "reviso_id" in cambios:
-        _miembro(papel, cambios["reviso_id"], "Auditor que revisó")
+        _miembro(papel.auditoria, cambios["reviso_id"], "Auditor que revisó")
     propias = {i.id for i in papel.imagenes}
     for campo in Alcance.SECCIONES:
         if campo in cambios and any(b["tipo"] == "imagen" and b["imagen_id"] not in propias for b in cambios[campo]):

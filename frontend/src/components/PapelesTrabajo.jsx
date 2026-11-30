@@ -23,7 +23,7 @@ export default function PapelesTrabajo({ auditoria, puedeCrear }) {
     e.preventDefault();
     setError("");
     try {
-      const papel = await crearPapel(auditoria.id, form);
+      const papel = await crearPapel(auditoria.id, { ...form, macrotema_id: Number(form.macrotema_id) });
       navegar(`/auditorias/${auditoria.id}/papeles/${papel.id}`);
     } catch (err) {
       setError(mensajeError(err));
@@ -40,25 +40,50 @@ export default function PapelesTrabajo({ auditoria, puedeCrear }) {
           </p>
         </div>
         {puedeCrear && !form && (
-          <button onClick={() => setForm({ referencia: siguienteReferencia(auditoria.alcances), nombre: "", area_proceso: "" })}>
+          <button onClick={() => setForm({ referencia: siguienteReferencia(auditoria.alcances), macrotema_id: "", area_proceso: "" })}>
             + Crear papel de trabajo
           </button>
         )}
       </div>
 
-      {form && (
+      {form && auditoria.macrotemas.length === 0 && (
+        <p className="aviso sin-margen">
+          El nombre del papel de trabajo se elige entre los macrotemas del alcance. Primero registre los macrotemas en «Alcance de la
+          auditoría».{" "}
+          <button type="button" className="enlace" onClick={() => setForm(null)}>
+            Entendido
+          </button>
+        </p>
+      )}
+      {form && auditoria.macrotemas.length > 0 && (
         <form className="fila macrotema-form" onSubmit={crear}>
           <label>
-            Referencia
-            <input value={form.referencia} onChange={(e) => setForm({ ...form, referencia: e.target.value })} pattern="AP\.PT\.A\d{1,2}" required />
+            Referencia del papel de trabajo
+            <input
+              value={form.referencia}
+              onChange={(e) => setForm({ ...form, referencia: e.target.value.toUpperCase() })}
+              pattern="AP\.PT\.A\d{1,2}"
+              title="Formato AP.PT.A seguido del número, por ejemplo AP.PT.A3"
+              required
+            />
+            <span className="pequeno">No se puede repetir ni cambiar después.</span>
           </label>
           <label className="ancho">
-            Nombre del papel de trabajo
-            <input value={form.nombre} onChange={(e) => setForm({ ...form, nombre: e.target.value })} minLength={3} required autoFocus />
+            Nombre del papel de trabajo (macrotema)
+            <select value={form.macrotema_id} onChange={(e) => setForm({ ...form, macrotema_id: e.target.value })} required autoFocus>
+              <option value="">Seleccione…</option>
+              {auditoria.macrotemas.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.titulo}
+                </option>
+              ))}
+            </select>
+            <span className="pequeno">&nbsp;</span>
           </label>
           <label className="ancho">
             Área/Proceso/Procedimiento
             <input value={form.area_proceso} onChange={(e) => setForm({ ...form, area_proceso: e.target.value })} />
+            <span className="pequeno">&nbsp;</span>
           </label>
           <button type="button" className="secundario" onClick={() => setForm(null)}>
             Cancelar
@@ -80,7 +105,7 @@ export default function PapelesTrabajo({ auditoria, puedeCrear }) {
                 {p.referencia} · {p.nombre}
               </Link>
               <span className="sutil pequeno">
-                {p.area_proceso || "Sin área"} · Elaboró: {p.elaboro?.nombre ?? "—"}
+                {p.area_proceso || "Sin área"} · Elaboró: {p.elaboradores.map((u) => u.nombre).join(", ") || "—"}
                 {p.actualizado_en && ` · Actualizado ${new Date(p.actualizado_en).toLocaleDateString("es-CO")}`}
               </span>
             </div>
